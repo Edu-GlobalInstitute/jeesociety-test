@@ -24,7 +24,30 @@ export interface JobRunRow {
 
 const JOB_COLUMNS = `id, job, test_id, status, run_after, attempts_made, result, error`;
 
-/** Schedules a job, or leaves an existing one alone. Safe to call repeatedly. */
+/**
+ * Schedules a job, and moves it if the window it was scheduled against moved.
+ *
+ * Safe to call repeatedly — `ensureScheduled` calls it on every poll.
+ *
+ * The update half is not a nicety. This used to be `DO NOTHING`, which meant a
+ * job outlived the test it was scheduled for: auto-submit is queued as soon as
+ * a test exists, so rescheduling the paper left the row pointing at the old
+ * `ends_at`, and nothing moved it. The job then fired on the original date,
+ * found no attempt `in_progress`, completed, and marked itself `done` — after
+ * which `DO NOTHING` meant it was never queued again. The event would have run
+ * with no auto-submit at all, and the only sign of it would have been students
+ * who closed their laptop without pressing submit staying `in_progress`
+ * forever.
+ *
+ * Guarded on `status = 'pending'`, so a job that is running, done or failed is
+ * never dragged to a new time underneath whatever is holding it — moving a
+ * claimed job is how auto-submit would fire twice. `IS DISTINCT FROM` keeps the
+ * statement a no-op, and the caller's log quiet, when nothing actually changed.
+ *
+ * It cannot repair a job that has already fired against the old window. If a
+ * test is moved after its original auto-submit has run, that row is `done` and
+ * stays `done`; the pre-test checklist is what catches it.
+ */
 export function scheduleJob(
   job: JobName,
   testId: number,
@@ -34,7 +57,10 @@ export function scheduleJob(
   return one<JobRunRow>(
     `INSERT INTO job_runs (job, test_id, run_after)
           VALUES ($1, $2, $3)
-     ON CONFLICT (job, test_id) DO NOTHING
+     ON CONFLICT (job, test_id) DO UPDATE
+        SET run_after = EXCLUDED.run_after
+      WHERE job_runs.status = 'pending'
+        AND job_runs.run_after IS DISTINCT FROM EXCLUDED.run_after
        RETURNING ${JOB_COLUMNS}`,
     [job, testId, runAfter],
     db,

@@ -869,6 +869,43 @@ strength of one row, and the event is not the time to find out that is wrong.
 **Revisit if:** more than one person needs the portal, which the predicate
 forbids however the address is configured.
 
+### D-042: A scheduled job follows its test when the date moves
+
+`scheduleJob` was `ON CONFLICT (job, test_id) DO NOTHING`, which is right for
+the thing it was written for — `ensureScheduled` runs on every poll and must not
+queue auto-submit a thousand times — and wrong for the thing that then happened,
+which is the paper being moved from 29 November to 6 December.
+
+Auto-submit is queued as soon as a test exists (D-017), so by the time a date
+moves the row is already there holding the old `ends_at`. `ensureScheduled`
+recomputed the correct time on every poll and `DO NOTHING` threw it away. The
+job would have fired on the original date, found nothing `in_progress`,
+completed, and marked itself `done` — and `DO NOTHING` meant it was never queued
+again. The event would have run with no safety net at all, and the first sign
+would have been students who closed a laptop without submitting sitting at
+`in_progress` after the paper closed.
+
+It is now `DO UPDATE ... WHERE status = 'pending'`. The guard is the whole of
+the safety: a job that is running, done or failed is never dragged to a new time
+underneath whoever holds it, because moving a claimed job is how auto-submit
+fires twice. `IS DISTINCT FROM` keeps it a no-op when nothing changed, so the
+poll neither writes a row nor logs a line every few seconds.
+
+This cannot repair a job that has already fired against the old window: that row
+is `done` and stays `done`. Deliberately — distinguishing "already ran
+correctly" from "ran against a window that has since moved" means guessing, and
+guessing wrong re-runs auto-submit over a live cohort. The pre-test checklist
+catches that case instead, which is why it now says to re-read `job_runs` after
+any change to the window.
+
+**Rejected:** having `updateTest` reschedule the job itself. It would fix the
+admin path and miss every other way a date changes, including the SQL console,
+and it puts queue mechanics inside a route whose job is to validate a form.
+
+**Revisit if:** a job other than auto-submit is ever queued from a test's
+timings, in which case the `pending` guard needs re-reading against whatever
+that job assumes.
+
 ## 3. File map
 
 | Path | Responsibility | Notes |
@@ -1095,6 +1132,7 @@ cohort at once.
 | Out-of-order sync packets | The stale one matches no rows and returns 200 with the server's revision. | None. |
 | A worker dies mid-job | `locked_until` lapses after 5 minutes and another lane claims the job. `attempts_made` has already been incremented, so a job that kills workers repeatedly is marked `failed` after 3 tries rather than cycling forever. | None. |
 | Auto-submit did not run, so papers are still `in_progress` at release | The release refuses: `attemptStats` counts them and `releaseBlockers` names the number, ahead of the scoring blocker. Run auto-submit, score again, then release. Without this the cohort publishes without them and each reads "no submitted paper for your account" (D-041). | None — the answers are in `attempts.answers` throughout and auto-submit finalises them whenever it is run. |
+| The test is rescheduled after auto-submit was queued | `ensureScheduled` re-reads the test every poll and moves the still-`pending` job to the new window (D-042). A job that already fired against the old date stays `done` and must be deleted so the worker queues it again — the pre-test checklist is what catches it. | None, provided the row is `pending` or is re-queued before the new `ends_at`. |
 | A question's answer key is wrong | Correct `tests.answer_key` and re-run `mcq_score`. It is idempotent and deterministic, so it rescores the whole cohort consistently. There is no per-student override to get out of step with (D-038). | None. |
 | A webhook never arrives | The reconciliation job finds `payments` rows stuck in `created` older than 15 minutes and asks Razorpay directly, then marks them paid through the same code path the webhook uses. | None, within one 5-minute cycle. |
 | A webhook arrives twice | `razorpay_payment_id` is UNIQUE and `markPaid` guards on status: the second delivery applies nothing and still returns 200, so Razorpay stops retrying. | None. |
@@ -1148,7 +1186,10 @@ Run through this the **day before**, not on the morning.
 - [ ] `worker` at 1 replica, `WORKER_JOBS` includes `autosubmit` and `backup`.
 - [ ] `GET /ready` returns 200 on every replica.
 - [ ] `select * from job_runs where job = 'auto_submit';` exists, `pending`,
-      with `run_after` = `ends_at` + 10 minutes.
+      with `run_after` = `ends_at` + 10 minutes. **Re-read this after any change
+      to the test window.** The worker moves a still-`pending` job to match
+      (D-042), but one that already fired against the old date is `done` and
+      stays `done` — delete that row and let the worker queue it again.
 - [ ] A backup has been written to R2 in the last 15 minutes.
 - [ ] Neon **autosuspend is disabled** on this branch and the compute is sized
       for the event, not for the default. A cold start at the moment 10,000

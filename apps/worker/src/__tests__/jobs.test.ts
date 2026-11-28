@@ -243,6 +243,57 @@ describe('scheduler', () => {
     );
   });
 
+  /**
+   * Rescheduling the paper has to drag the safety net with it.
+   *
+   * auto-submit is queued as soon as a test exists, so by the time a date moves
+   * the row is already there. When this was `ON CONFLICT DO NOTHING` the row
+   * kept the old `ends_at`: it fired on the original date against an empty
+   * cohort, marked itself `done`, and was then never queued again — leaving the
+   * real event with no auto-submit and no sign of it until students who never
+   * pressed submit were found sitting at `in_progress`.
+   *
+   * Driven through `scheduleJob` rather than `ensureScheduled` on purpose: this
+   * suite shares one database across fixtures, and `getCurrentTest` picks a
+   * single test across all of them, so going through the scheduler would make
+   * the assertion depend on which fixture happened to win.
+   */
+  it('moves a pending job when the test window moves, and leaves a claimed one alone', async () => {
+    const fixture = await seedFixture(db.pool, { startsInMinutes: -150 });
+    const first = new Date(Date.now() + 60 * 60_000);
+    const moved = new Date(Date.now() + 8 * 24 * 60 * 60_000);
+
+    const created = await jobs.scheduleJob('auto_submit', fixture.testId, first, db.pool);
+    expect(created?.run_after.getTime()).toBe(first.getTime());
+
+    // The paper is rescheduled a week out.
+    const rescheduled = await jobs.scheduleJob('auto_submit', fixture.testId, moved, db.pool);
+    expect(rescheduled?.run_after.getTime()).toBe(moved.getTime());
+
+    // Still one job, not two.
+    const runs = await jobs.listJobRuns(fixture.testId, db.pool);
+    expect(runs.filter((r) => r.job === 'auto_submit')).toHaveLength(1);
+
+    // Called again with the same time it is a no-op, so the worker's poll does
+    // not write a row or log a line every few seconds.
+    expect(await jobs.scheduleJob('auto_submit', fixture.testId, moved, db.pool)).toBeNull();
+
+    // Once a worker holds it, the time is no longer ours to change: moving a
+    // claimed job is how auto-submit ends up running twice.
+    await db.pool.query(
+      `UPDATE job_runs SET status = 'running', locked_until = now() + interval '5 minutes'
+        WHERE job = 'auto_submit' AND test_id = $1`,
+      [fixture.testId],
+    );
+    const later = new Date(Date.now() + 30 * 24 * 60 * 60_000);
+    expect(await jobs.scheduleJob('auto_submit', fixture.testId, later, db.pool)).toBeNull();
+
+    const held = await jobs.listJobRuns(fixture.testId, db.pool);
+    const autoSubmit = held.find((r) => r.job === 'auto_submit')!;
+    expect(autoSubmit.run_after.getTime()).toBe(moved.getTime());
+    expect(autoSubmit.status).toBe('running');
+  });
+
   it('runs a due job and records its result', async () => {
     const fixture = await seedFixture(db.pool, { startsInMinutes: -200, durationMinutes: 180 });
     await jobs.requeueJob('auto_submit', fixture.testId, db.pool);

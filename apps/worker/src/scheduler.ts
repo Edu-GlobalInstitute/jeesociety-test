@@ -25,24 +25,32 @@ export interface SchedulerDeps {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Makes sure the jobs that must happen are on the queue. Idempotent: ON
- * CONFLICT DO NOTHING means calling it on every poll never duplicates a run.
+ * Makes sure the jobs that must happen are on the queue, against the window the
+ * test currently has. Idempotent: calling it on every poll never duplicates a
+ * run, and never moves a job that is already claimed (see `scheduleJob`).
  *
  * Auto-submit is scheduled the moment a test is known, not at the end of the
- * test, so that it exists on the queue well before it is needed. The other
- * post-test jobs are admin-triggered: scoring 10,000 attempts is a decision a
- * person should make after reading the reconciliation report.
+ * test, so that it exists on the queue well before it is needed. That is also
+ * why this re-reads the test every poll rather than only at boot: a paper that
+ * is rescheduled between now and the event must drag its safety net with it,
+ * and a worker that had already queued the job would otherwise keep the old
+ * date forever.
+ *
+ * The other post-test jobs are admin-triggered: scoring 10,000 attempts is a
+ * decision a person should make after reading the reconciliation report.
  */
 export async function ensureScheduled(pool: Pool, log: Logger): Promise<void> {
   const test = await tests.getCurrentTest(pool);
   if (!test) return;
 
   const autoSubmitAt = new Date(test.ends_at.getTime() + SERVER_TIMING.autoSubmitDelayMs);
-  const created = await jobs.scheduleJob('auto_submit', test.id, autoSubmitAt, pool);
-  if (created) {
+  // Returns a row when it queued the job or moved it, and nothing when the
+  // queue already agreed with the test — so this logs on change, not on poll.
+  const scheduled = await jobs.scheduleJob('auto_submit', test.id, autoSubmitAt, pool);
+  if (scheduled) {
     log.info(
-      { testId: test.id, runAfter: autoSubmitAt.toISOString() },
-      'auto-submit scheduled',
+      { testId: test.id, runAfter: autoSubmitAt.toISOString(), status: scheduled.status },
+      'auto-submit scheduled for the test window',
     );
   }
 }
