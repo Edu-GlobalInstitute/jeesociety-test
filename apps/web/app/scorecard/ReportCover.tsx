@@ -22,9 +22,6 @@ export interface CoverSubject {
 
 export interface CoverDetails {
   studentName: string | null;
-  testName: string;
-  receipt: string | null;
-  submittedAt: string | null;
   score: number | null;
   maxMarks: number;
   /**
@@ -37,17 +34,6 @@ export interface CoverDetails {
    * about first.
    */
   subjects: CoverSubject[];
-}
-
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('en-IN', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
 }
 
 export function ReportCover(d: CoverDetails) {
@@ -67,21 +53,6 @@ export function ReportCover(d: CoverDetails) {
         <p className="rp__coverFor">
           Prepared for <strong>{d.studentName ?? 'Candidate'}</strong>
         </p>
-
-        <dl className="rp__coverFacts">
-          <div>
-            <dt>Test</dt>
-            <dd>{d.testName}</dd>
-          </div>
-          <div>
-            <dt>Submitted</dt>
-            <dd>{formatDate(d.submittedAt)}</dd>
-          </div>
-          <div>
-            <dt>Receipt</dt>
-            <dd className="tnum">{d.receipt ?? '—'}</dd>
-          </div>
-        </dl>
 
         <div className="rp__coverScore">
           <div className="rp__coverScoreMain">
@@ -126,14 +97,6 @@ export function ReportCover(d: CoverDetails) {
           <li>The study order to take them in</li>
           <li>What to do next</li>
         </ol>
-
-        {/* The solutions are deliberately not in this document — say where they
-            are, or a student will assume they were forgotten. */}
-        <p className="rp__coverWhere">
-          The full paper with worked solutions for all 75 questions is on your
-          scorecard page at <strong>jeesociety.in</strong>, where you can filter to just the
-          questions you got wrong.
-        </p>
       </div>
 
       <p className="rp__coverFoot">

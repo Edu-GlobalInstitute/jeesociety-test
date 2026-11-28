@@ -1024,28 +1024,6 @@
   }
   .rp__coverFor strong { color: #fff; }
 
-  .rp__coverFacts {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 16px;
-    margin: 0 0 24px;
-    padding: 16px 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.22);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.22);
-  }
-  .rp__coverFacts dt {
-    font-size: 0.62rem;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--jee-gold);
-  }
-  .rp__coverFacts dd {
-    margin: 4px 0 0;
-    font-size: 0.88rem;
-    color: rgba(255, 255, 255, 0.92);
-  }
-
   .rp__coverScore {
     display: flex;
     gap: 32px;
@@ -1117,18 +1095,6 @@
     color: rgba(255, 255, 255, 0.82);
   }
   .rp__coverContents::marker { color: var(--jee-gold); }
-
-  .rp__coverWhere {
-    margin: 20px 0 0;
-    padding: 12px 14px;
-    font-size: 0.8rem;
-    line-height: 1.55;
-    color: rgba(255, 255, 255, 0.8);
-    background: rgba(0, 0, 0, 0.18);
-    border-left: 3px solid var(--jee-gold);
-    border-radius: 0 6px 6px 0;
-  }
-  .rp__coverWhere strong { color: var(--jee-gold); }
 
   .rp__coverFoot {
     font-size: 0.66rem;

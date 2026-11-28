@@ -165,9 +165,6 @@ function Card() {
             looking at would only be in the way. */}
         <ReportCover
           studentName={data.studentName ?? null}
-          testName={data.testName}
-          receipt={data.receipt}
-          submittedAt={data.submittedAt}
           score={data.score ?? null}
           maxMarks={maxMarks}
           subjects={subjects.map(([label, row]) => ({

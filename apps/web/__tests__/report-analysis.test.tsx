@@ -260,9 +260,6 @@ describe('the printed-only pages', () => {
     const cover = renderToStaticMarkup(
       <ReportCover
         studentName="A Student"
-        testName="JEE Penultimate Test"
-        receipt="JEE-4-1"
-        submittedAt="2026-11-29T07:30:00Z"
         score={187}
         maxMarks={300}
         subjects={[
@@ -276,8 +273,6 @@ describe('the printed-only pages', () => {
     expect(cover).toContain('JEE Penultimate Test');
     expect(cover).toContain('A Student');
     expect(cover).toContain('187');
-    // The solutions are not in the PDF, so the cover says where they are.
-    expect(cover).toContain('worked solutions');
     // The subject split lives here now that the summary sheet is gone.
     expect(cover).toContain('Physics');
     expect(cover).toContain('Mathematics');
@@ -285,17 +280,36 @@ describe('the printed-only pages', () => {
     expect(cover).not.toContain('Every question, with the worked solution');
   });
 
-  it('falls back to Candidate when the student has no name on file', () => {
+  /**
+   * The cover carries the result and nothing administrative.
+   *
+   * The receipt, the submission timestamp and the test name were dropped from
+   * it: a student opening their own report already knows which paper they sat
+   * and when, and a receipt number is a support reference, not something to
+   * head a document a parent reads. The pointer to the online solutions went
+   * with them — the report is read on its own terms.
+   */
+  it('keeps the cover to the result, with no receipt or filing details', () => {
     const cover = renderToStaticMarkup(
       <ReportCover
-        studentName={null}
-        testName="T"
-        receipt={null}
-        submittedAt={null}
-        score={null}
+        studentName="A Student"
+        score={187}
         maxMarks={300}
-        subjects={[]}
+        subjects={[{ label: 'Physics', correct: 17, wrong: 4, unattempted: 4, marks: 64 }]}
       />,
+    );
+    expect(cover).not.toContain('Receipt');
+    expect(cover).not.toContain('Submitted');
+    expect(cover).not.toContain('worked solutions');
+    expect(cover).not.toContain('scorecard page');
+    // What it must still carry.
+    expect(cover).toContain('A Student');
+    expect(cover).toContain('187');
+  });
+
+  it('falls back to Candidate when the student has no name on file', () => {
+    const cover = renderToStaticMarkup(
+      <ReportCover studentName={null} score={null} maxMarks={300} subjects={[]} />,
     );
     expect(cover).toContain('Candidate');
     // Nothing should render the string "null".
