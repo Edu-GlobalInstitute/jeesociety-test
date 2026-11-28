@@ -118,6 +118,12 @@ services:
         sync: false
       - key: BETTER_AUTH_URL
         sync: false
+      # Where the encrypted paper is served from. The exam client fetches
+      # tests.paper_url verbatim, so this must be absolute: a bare path resolves
+      # against the client's own origin and 404s in the lobby. Same origin as the
+      # site, plus the /api prefix the Cloudflare function proxies.
+      - key: PUBLIC_PAPER_BASE
+        sync: false
       # The only account requireAdmin will accept. Set explicitly rather than
       # left to the code default, so the address the portal depends on is
       # visible here rather than only in env.ts.

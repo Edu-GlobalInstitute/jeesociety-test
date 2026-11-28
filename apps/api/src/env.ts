@@ -59,6 +59,31 @@ const EnvSchema = z.object({
    */
   WEB_ORIGIN: z.string().url().default('http://localhost:3001'),
 
+  /**
+   * The public origin the encrypted paper is served from, with no trailing slash.
+   *
+   * `tests.paper_url` used to be written as a bare path (`/papers/test-1-ab.json`)
+   * and the exam client fetches that value verbatim — so the browser resolved it
+   * against *the exam client's* origin, not the API's. With the client on its own
+   * host and the API reachable only under `/api`, that is a 404 in the lobby, for
+   * every student, with no way to fix it inside the window. The paper route is
+   * already `access-control-allow-origin: *` and the download is `credentials:
+   * omit`, so an absolute URL works from wherever the client is served.
+   *
+   * Empty by default, which keeps the old relative path for local development
+   * where the client and API share an origin. In production set it to the origin
+   * that actually serves `/papers/...` — here that is the site plus its API
+   * prefix, `https://test.jeesociety.in/api`, and a CDN origin if the blob is
+   * ever moved to R2.
+   */
+  PUBLIC_PAPER_BASE: z
+    .string()
+    .default('')
+    .refine(
+      (value) => value === '' || /^https?:\/\/[^\s]+[^/]$/.test(value),
+      'PUBLIC_PAPER_BASE must be an absolute URL with no trailing slash',
+    ),
+
   /** Origins allowed to send credentialed requests. Never '*' with credentials. */
   CORS_ORIGINS: z
     .string()

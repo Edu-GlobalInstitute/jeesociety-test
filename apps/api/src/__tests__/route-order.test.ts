@@ -3,7 +3,7 @@ import type { Pool } from '@jee/db';
 import { pino } from 'pino';
 import type { Router } from 'express';
 import { adminCrmRoutes } from '../routes/admin-crm.js';
-import { adminTestRoutes } from '../routes/admin-tests.js';
+import { adminTestRoutes, paperUrlFor } from '../routes/admin-tests.js';
 import { adminSecurityRoutes } from '../routes/admin-security.js';
 import { adminCouponRoutes } from '../routes/admin-coupons.js';
 import { adminRoutes } from '../routes/admin.js';
@@ -126,5 +126,40 @@ describe('route registration order', () => {
     expect(bulk, `${method.toUpperCase()} ${literal} is not registered`).toBeDefined();
     expect(single, `${method.toUpperCase()} ${parameterised} is not registered`).toBeDefined();
     expect(bulk!.index).toBeLessThan(single!.index);
+  });
+});
+
+/**
+ * Where the paper is fetched from.
+ *
+ * The exam client fetches `tests.paper_url` verbatim — `downloadPaper` in
+ * apps/exam/src/lib/api.ts does `fetch(paperUrl)` with no base — so a bare path
+ * resolves against the client's own origin. With the client on its own host and
+ * the API reachable only under `/api`, that is a 404 in the lobby for every
+ * student, found at the one moment it cannot be fixed. It was exactly that,
+ * live, until PUBLIC_PAPER_BASE existed.
+ */
+describe('the published paper URL', () => {
+  const DIGEST = '4cbec63ffd2cf41d9a0e7b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d1e';
+
+  it('is absolute when a base is configured', () => {
+    expect(paperUrlFor('https://test.jeesociety.in/api', 1, DIGEST)).toBe(
+      'https://test.jeesociety.in/api/papers/test-1-4cbec63ffd2c.json',
+    );
+  });
+
+  it('stays a bare path when no base is set, for local development', () => {
+    expect(paperUrlFor('', 1, DIGEST)).toBe('/papers/test-1-4cbec63ffd2c.json');
+  });
+
+  it('carries the digest so a re-launch cannot be served from a stale cache', () => {
+    const other = paperUrlFor('', 1, 'ffffffffffffffff0000000000000000');
+    expect(other).not.toBe(paperUrlFor('', 1, DIGEST));
+    // Twelve hex characters of it, enough to never collide across relaunches.
+    expect(other).toContain('ffffffffffff');
+  });
+
+  it('keeps the test id, so two tests never share a URL', () => {
+    expect(paperUrlFor('', 2, DIGEST)).toBe('/papers/test-2-4cbec63ffd2c.json');
   });
 });

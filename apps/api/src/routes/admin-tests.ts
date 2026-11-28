@@ -27,11 +27,14 @@ export function adminTestRoutes({
   auth,
   log,
   adminEmail,
+  paperBase,
 }: {
   pool: Pool;
   auth: Auth;
   log: Logger;
   adminEmail: string;
+  /** Env.PUBLIC_PAPER_BASE: absolute origin for the paper, or '' for a bare path. */
+  paperBase: string;
 }): Router {
   const router = Router();
   // Bigger than the 64kb the other admin routes take: a bulk upload is 75
@@ -435,10 +438,19 @@ export function adminTestRoutes({
     );
     const digest = createHash('sha256').update(compiled.body).digest('hex');
 
-    // The digest is in the path so that a re-launch produces a different URL.
-    // The blob is immutable and served with a long max-age; reusing the URL
-    // would let a student's cache hand them the previous paper.
-    const paperUrl = `/papers/test-${testId}-${digest.slice(0, 12)}.json`;
+    /*
+     * The digest is in the path so that a re-launch produces a different URL.
+     * The blob is immutable and served with a long max-age; reusing the URL
+     * would let a student's cache hand them the previous paper.
+     *
+     * Absolute when PUBLIC_PAPER_BASE is set, and that is not cosmetic. The exam
+     * client fetches this value verbatim (lib/api.ts downloadPaper), so a bare
+     * path resolves against the *client's* origin rather than the API's — which
+     * on this deployment is a 404 in the lobby for every student, discovered at
+     * the one moment it cannot be fixed. Left relative when the base is empty,
+     * which is local development, where the two share an origin.
+     */
+    const paperUrl = paperUrlFor(paperBase, testId, digest);
 
     // One transaction: a blob stored without the key that opens it, or a key
     // stored without the blob, is a test that cannot be sat.
@@ -680,4 +692,24 @@ function asContentError(error: unknown): unknown {
     );
   }
   return error;
+}
+
+/**
+ * Where the encrypted paper will be fetched from.
+ *
+ * Absolute when a base is configured, and that is the whole point: the exam
+ * client fetches `tests.paper_url` verbatim, so a bare path resolves against the
+ * client's own origin rather than the API's. On a deployment where the two are
+ * not the same host — which is this one — that is a 404 in the lobby for every
+ * student, at the one moment it cannot be fixed.
+ *
+ * Falls back to the bare path when the base is empty, which is local
+ * development, where the client and the API do share an origin.
+ */
+export function paperUrlFor(base: string, testId: number, digest: string): string {
+  // The digest is in the path so a re-launch produces a different URL: the blob
+  // is immutable and served with a long max-age, so reusing the URL would let a
+  // student's cache hand them the previous paper.
+  const path = `/papers/test-${testId}-${digest.slice(0, 12)}.json`;
+  return base ? `${base}${path}` : path;
 }

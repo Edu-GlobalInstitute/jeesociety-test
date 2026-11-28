@@ -35,12 +35,13 @@ import { SubmitPending, Submitted, Submitting } from './screens/Submitting.js';
  * student sees instead of a 403.
  */
 
-type Phase =
+export type Phase =
   | { name: 'loading' }
   | { name: 'error'; message: string }
   | { name: 'signed-out' }
   | { name: 'locked'; status: TestStatusResponse }
   | { name: 'waiting'; status: TestStatusResponse }
+  | { name: 'missed'; status: TestStatusResponse }
   | { name: 'lobby'; status: TestStatusResponse }
   | { name: 'starting'; status: TestStatusResponse }
   | { name: 'exam'; status: TestStatusResponse; paper: Paper }
@@ -58,7 +59,7 @@ const WEB_URL = import.meta.env.VITE_WEB_URL ?? 'http://localhost:3001';
  * poll on the locked screen, so going live is picked up by a tab that has been
  * sitting open without the two paths being able to disagree.
  */
-function phaseFor(status: TestStatusResponse, now: number): Phase {
+export function phaseFor(status: TestStatusResponse, now: number): Phase {
   if (status.attempt?.submittedAt && status.attempt.receipt) {
     // Checked before the lock: a student who has already sat the test must
     // keep seeing their receipt after the row moves on from `live`.
@@ -68,7 +69,19 @@ function phaseFor(status: TestStatusResponse, now: number): Phase {
   if (now < status.lobbyOpensAt) return { name: 'waiting', status };
   if (now < status.startsAt) return { name: 'lobby', status };
   if (status.attempt) return { name: 'starting', status };
-  return { name: 'waiting', status };
+  /*
+   * Past the start with no attempt row: registration closed when the paper
+   * opened and the server will refuse /attempt/register with
+   * `registration_closed`.
+   *
+   * This used to fall through to `waiting`, which was the wrong screen in the
+   * worst way — it reads "this page will let you in automatically", and it
+   * never could, because the waiting-to-lobby timer only fires while
+   * `now >= lobbyOpensAt && now < startsAt`, a window that has already passed.
+   * A student who was late, or whose payment landed late, sat watching a
+   * promise the page could not keep.
+   */
+  return { name: 'missed', status };
 }
 
 async function sampleClock(): Promise<ServerClock> {
@@ -367,6 +380,32 @@ export function App() {
           ) : null}
         </main>
       );
+
+    case 'missed': {
+      const over = clock !== null && clock.now() > phase.status.endsAt;
+      return (
+        <main className="page">
+          <h1 className="page__title">{phase.status.name}</h1>
+          <div className="notice">
+            {over
+              ? 'This test has finished, and our records show no paper for your account.'
+              : 'The paper has already started, and registration closed when it opened.'}
+          </div>
+          <p className="page__lede">
+            Entry is from the waiting room, which opens 30 minutes before the start and closes
+            the moment the paper does. There is no way to join once it has begun.
+          </p>
+          <p className="page__lede">
+            If you believe this is wrong — you were in the waiting room, or you paid and could
+            not get in — write to us with the email address you registered with, and we will
+            look at what the server recorded.
+          </p>
+          <a className="btn btn--primary" href={`${WEB_URL}/register`}>
+            Back to your registration
+          </a>
+        </main>
+      );
+    }
 
     case 'lobby':
       return (

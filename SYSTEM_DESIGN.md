@@ -906,6 +906,47 @@ and it puts queue mechanics inside a route whose job is to validate a form.
 timings, in which case the `pending` guard needs re-reading against whatever
 that job assumes.
 
+### D-043: `tests.paper_url` is absolute, because the client fetches it verbatim
+
+The exam client downloads the paper with
+`fetch(paperUrl)` — no base, no join, the stored string exactly as it is
+(`apps/exam/src/lib/api.ts`, `downloadPaper`). That is deliberate: the blob is
+meant to come from a CDN, so the value has to be able to point anywhere, and the
+download is `credentials: 'omit'` so it can be cached by anyone.
+
+`launch` wrote a bare path, `/papers/test-1-<digest>.json`. A bare path in
+`fetch` resolves against **the page's** origin — the exam client's — not the
+API's. The two are not the same host here, and the same-origin proxy forwards
+only `/api/*`, so the published paper answered the site's HTML 404 page. Every
+student would have failed the lobby's paper download, and it would have been
+found at 08:30 on the morning, which is the one time it cannot be fixed.
+
+It was not caught earlier because the other publishing path, `build-paper
+--upload`, writes an absolute CDN URL — the design assumed that path, and the
+admin designer quietly did something different.
+
+`PUBLIC_PAPER_BASE` now prefixes it. Empty by default, which keeps the bare path
+for local development where the client and the API do share an origin; set to
+the origin that actually serves `/papers/...` in production. The composition is
+`paperUrlFor` in `routes/admin-tests.ts`, exported so it is unit-tested rather
+than inspected.
+
+**A caveat worth writing down:** the Cloudflare function strips every
+`access-control-*` header from upstream responses, on the reasoning that
+everything under `/api` is same-origin and CORS is therefore noise. That holds
+for the Next.js site. It does **not** hold for a request from the exam client if
+the exam client is served from a different origin — the API's
+`access-control-allow-origin: *` on the paper route never reaches the browser,
+and the fetch is blocked despite the 200. The exam client and the site have to
+share an origin, which is the same conclusion the session cookie forces anyway.
+
+**Rejected:** adding `/papers/*` to the proxy. It would fix the paper and leave
+every other cross-origin call broken, and it only helps if the client is
+same-origin — in which case the absolute URL already works.
+
+**Revisit if:** the blob moves to R2. Then `PUBLIC_PAPER_BASE` becomes the CDN
+origin and nothing else changes, which is the point of it being configuration.
+
 ## 3. File map
 
 | Path | Responsibility | Notes |
@@ -1168,6 +1209,10 @@ Run through this the **day before**, not on the morning.
       tests where id = N;` — all true.
 - [ ] **Fetch the paper URL in a private window and confirm it is ciphertext.**
       It should be, and it is worth seeing with your own eyes once.
+- [ ] `select paper_url from tests where id = N;` is **absolute** (`https://...`),
+      not a bare `/papers/...` path. The exam client fetches it verbatim, so a
+      bare path resolves against the client's origin and 404s (D-043). Fetch it
+      from the exam client's own origin, not just from anywhere.
 
 **The database**
 - [ ] Migrations applied: `select name from schema_migrations order by name;`

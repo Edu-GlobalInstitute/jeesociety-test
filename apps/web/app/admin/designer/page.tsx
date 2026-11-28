@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { CLIENT_TIMING } from '@jee/shared';
 import { api, adminErrorMessage } from '../../../lib/api';
 import Link from 'next/link';
 
@@ -190,7 +191,12 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
       // student in the country.
       const startsAt = new Date(`${day}T${startTime}:00+05:30`);
       const endsAt = new Date(startsAt.getTime() + duration * 60_000);
-      const lobbyOpensAt = new Date(startsAt.getTime() - 15 * 60_000);
+      // From the shared constant, not a number typed here. This read 15 minutes
+      // while CLIENT_TIMING.lobbyLeadMs was 30 and both the waiting-room screen
+      // and the coming-soon screen told students thirty — so a test created here
+      // opened its lobby half as early as the copy promised, and the paper
+      // download had half the window to spread across.
+      const lobbyOpensAt = new Date(startsAt.getTime() - CLIENT_TIMING.lobbyLeadMs);
 
       await api('/admin/tests', {
         method: 'POST',
@@ -258,8 +264,8 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
         </label>
       </div>
       <p className="ap__sub">
-        The lobby opens fifteen minutes before the start. The test is created as a draft. Nothing
-        is visible to students until you launch it.
+        The lobby opens {CLIENT_TIMING.lobbyLeadMs / 60_000} minutes before the start. The test is
+        created as a draft. Nothing is visible to students until you launch it.
       </p>
       <div className="row">
         <button type="button" className="btn btn--go" disabled={busy || name.trim().length < 3} onClick={submit}>
