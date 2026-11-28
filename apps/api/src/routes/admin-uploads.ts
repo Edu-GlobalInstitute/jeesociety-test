@@ -25,12 +25,14 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export function adminUploadRoutes({
   pool,
   auth,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
+  adminEmail: string;
 }): Router {
   const router = Router();
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   /**
    * POST /admin/uploads/image?testId=1

@@ -225,12 +225,12 @@ export function createApp({ env, pool, log, auth }: AppDeps): BuiltApp {
   // anything being visible until the announcement.
   app.use('/results', resultRoutes({ pool, auth: authInstance }));
 
-  app.use('/admin', adminRoutes({ pool, auth: authInstance, log: logger }));
-  app.use('/admin', adminResultRoutes({ pool, auth: authInstance, log: logger }));
-  app.use('/admin', adminTestRoutes({ pool, auth: authInstance, log: logger }));
-  app.use('/admin', adminCrmRoutes({ pool, auth: authInstance }));
-  app.use('/admin/coupons', adminCouponRoutes({ pool, auth: authInstance }));
-  app.use('/admin/uploads', adminUploadRoutes({ pool, auth: authInstance }));
+  app.use('/admin', adminRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }));
+  app.use('/admin', adminResultRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }));
+  app.use('/admin', adminTestRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }));
+  app.use('/admin', adminCrmRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));
+  app.use('/admin/coupons', adminCouponRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));
+  app.use('/admin/uploads', adminUploadRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));
 
   app.post(
     '/admin-bootstrap/setup',
@@ -248,7 +248,7 @@ export function createApp({ env, pool, log, auth }: AppDeps): BuiltApp {
   // the one that tells them 2FA is why. See routes/admin-security.ts.
   app.use(
     '/admin-security',
-    adminSecurityRoutes({ pool, auth: authInstance, log: logger }),
+    adminSecurityRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }),
   );
 
   /**

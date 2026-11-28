@@ -26,10 +26,12 @@ export function adminSecurityRoutes({
   pool,
   auth,
   log,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
   log: Logger;
+  adminEmail: string;
 }): Router {
   const router = Router();
   router.use(express.json({ limit: '16kb' }));
@@ -41,7 +43,7 @@ export function adminSecurityRoutes({
    */
   router.get('/standing', async (req, res) => {
     const me = currentUser(req);
-    const standing = await admin.adminStanding(me.id, pool);
+    const standing = await admin.adminStanding(me.id, adminEmail, pool);
 
     res.json({
       isAdmin: standing.is_admin,
@@ -75,7 +77,7 @@ export function adminSecurityRoutes({
    * wrong than a conditional router.
    */
   async function assertFullAdmin(userId: string): Promise<void> {
-    const standing = await admin.adminStanding(userId, pool);
+    const standing = await admin.adminStanding(userId, adminEmail, pool);
     if (!standing.is_admin) {
       throw forbidden('not_admin', 'Admin access is required.');
     }
@@ -164,7 +166,7 @@ export function adminSecurityRoutes({
 
   router.post('/grant', async (req, res) => {
     const me = currentUser(req);
-    const standing = await admin.adminStanding(me.id, pool);
+    const standing = await admin.adminStanding(me.id, adminEmail, pool);
     if (!standing.is_admin) throw forbidden('not_admin', 'Admin access is required.');
     if (!standing.two_factor_enabled) {
       throw forbidden(

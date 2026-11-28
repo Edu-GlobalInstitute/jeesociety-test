@@ -6,12 +6,16 @@ import type { Auth } from '../auth.js';
 import type { Env } from '../env.js';
 import type { Logger } from '../logger.js';
 
-const ADMIN_EMAIL = 'jeesocietydev@gmail.com';
-
 /**
  * First-time admin provisioning. The email is fixed; the private setup code
  * proves who is allowed to initialize it. A password confirmation alone is
  * not proof of mailbox ownership.
+ *
+ * The address is read from env (ADMIN_EMAIL) rather than declared here. It used
+ * to be a second copy of the constant in queries/admin.ts, so the account this
+ * route provisions and the account requireAdmin will accept were two facts that
+ * had to be edited together — and if they ever drifted, bootstrap would happily
+ * create an admin that every admin route then refused.
  */
 export function adminBootstrapRoutes({
   pool,
@@ -45,7 +49,7 @@ export function adminBootstrapRoutes({
       `SELECT EXISTS (
          SELECT 1 FROM "user" WHERE lower("email") = lower($1)
        ) AS exists`,
-      [ADMIN_EMAIL],
+      [env.ADMIN_EMAIL],
     );
     res.json({ available: !account.rows[0]?.exists });
   });
@@ -73,7 +77,7 @@ export function adminBootstrapRoutes({
 
     const found = await pool.query<{ id: string }>(
       `SELECT "id" FROM "user" WHERE lower("email") = lower($1) LIMIT 1`,
-      [ADMIN_EMAIL],
+      [env.ADMIN_EMAIL],
     );
     if (found.rows.length > 0) {
       res.status(409).json({
@@ -91,7 +95,7 @@ export function adminBootstrapRoutes({
           origin: req.headers.origin ?? env.WEB_ORIGIN,
           'user-agent': req.headers['user-agent'] ?? 'JEEsociety admin bootstrap',
         },
-        body: JSON.stringify({ name: 'JEEsociety Admin', email: ADMIN_EMAIL, password: body.password }),
+        body: JSON.stringify({ name: 'JEEsociety Admin', email: env.ADMIN_EMAIL, password: body.password }),
       }),
     );
     const result = await authResponse.json().catch(() => ({})) as {
@@ -116,7 +120,7 @@ export function adminBootstrapRoutes({
     );
 
     log.warn({ userId: result.user.id }, 'bootstrap admin initialized');
-    res.json({ ok: true, email: ADMIN_EMAIL });
+    res.json({ ok: true, email: env.ADMIN_EMAIL });
   });
 
   return router;

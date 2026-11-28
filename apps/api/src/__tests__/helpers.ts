@@ -63,8 +63,29 @@ export async function signUp(api: TestApi, email?: string): Promise<Student> {
   return { cookie, userId: user.rows[0]!.id, email: address };
 }
 
+/**
+ * Grants the admin row. `mfa_grace_until` is left to its column default of
+ * now() + 7 days, so a freshly granted admin is inside the 2FA grace period and
+ * requireAdmin lets them through — the same as a row created by hand in the
+ * Neon console, which is how the first admin is always made.
+ */
 export async function makeAdmin(api: TestApi, student: Student): Promise<void> {
   await api.db.pool.query(`INSERT INTO admins (user_id) VALUES ($1)`, [student.userId]);
+}
+
+/**
+ * An admin that requireAdmin will actually accept.
+ *
+ * A row in `admins` is necessary but not sufficient: adminStanding also requires
+ * the account's address to be the configured ADMIN_EMAIL, so an admin signed up
+ * at a random address is refused with 403 `not_admin`. Granting admin to an
+ * arbitrary student therefore looks like it works and does nothing — which is
+ * exactly what this helper existing is meant to stop a test from re-discovering.
+ */
+export async function signUpAdmin(api: TestApi): Promise<Student> {
+  const admin = await signUp(api, api.env.ADMIN_EMAIL);
+  await makeAdmin(api, admin);
+  return admin;
 }
 
 export interface TestWindow {

@@ -14,14 +14,16 @@ export function adminRoutes({
   pool,
   auth,
   log,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
   log: Logger;
+  adminEmail: string;
 }): Router {
   const router = Router();
   router.use(express.json({ limit: '64kb' }));
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   async function currentTestId(query: unknown): Promise<number> {
     const explicit = Number((query as { testId?: string } | undefined)?.testId);

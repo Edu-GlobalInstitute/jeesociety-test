@@ -1,9 +1,6 @@
 import type { AttemptFlag } from '@jee/shared';
 import { one, rows, type Queryable } from '../query.js';
 
-/** The single administrator account provisioned for this deployment. */
-const BOOTSTRAP_ADMIN_EMAIL = 'jeesocietydev@gmail.com';
-
 /** Admin-only reads and the audit trail. Nothing here runs during the event. */
 
 export async function isAdmin(userId: string, db?: Queryable): Promise<boolean> {
@@ -175,9 +172,16 @@ export interface AdminStandingRow {
  * `isAdmin` above is kept: the review and event-console routes only ever asked
  * the yes-or-no question, and widening it would make every caller carry fields
  * it does not use.
+ *
+ * `adminEmail` is a parameter rather than a constant in this file. The address
+ * is deployment configuration, and configuration is the API's to hold — this
+ * package is deliberately env-free, so reading process.env here would be the
+ * one place it stopped being true. The caller is requireAdmin, which has the
+ * validated Env in hand.
  */
 export async function adminStanding(
   userId: string,
+  adminEmail: string,
   db?: Queryable,
 ): Promise<AdminStandingRow> {
   const row = await one<AdminStandingRow>(
@@ -195,7 +199,7 @@ export async function adminStanding(
      JOIN "user" u ON u."id" = a.user_id
      WHERE a.user_id = $1
        AND lower(u."email") = lower($2)`,
-    [userId, BOOTSTRAP_ADMIN_EMAIL],
+    [userId, adminEmail],
     db,
   );
 

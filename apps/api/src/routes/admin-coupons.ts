@@ -51,10 +51,12 @@ function view(row: coupons.CouponAdminRow | coupons.CouponRow) {
   };
 }
 
-export function adminCouponRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router {
+export function adminCouponRoutes(
+  { pool, auth, adminEmail }: { pool: Pool; auth: Auth; adminEmail: string },
+): Router {
   const router = Router();
   router.use(express.json({ limit: '16kb' }));
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   router.get('/', async (_req, res) => {
     const list = await coupons.listCouponsForAdmin(pool);

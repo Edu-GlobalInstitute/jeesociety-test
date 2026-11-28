@@ -118,6 +118,11 @@ services:
         sync: false
       - key: BETTER_AUTH_URL
         sync: false
+      # The only account requireAdmin will accept. Set explicitly rather than
+      # left to the code default, so the address the portal depends on is
+      # visible here rather than only in env.ts.
+      - key: ADMIN_EMAIL
+        value: jeesocietydev@gmail.com
       - key: ADMIN_BOOTSTRAP_SECRET
         sync: false
       - key: RAZORPAY_KEY_ID

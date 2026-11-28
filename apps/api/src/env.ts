@@ -28,6 +28,24 @@ const EnvSchema = z.object({
 
   BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters'),
   BETTER_AUTH_URL: z.string().url(),
+  /**
+   * The one account that may administer this deployment.
+   *
+   * `requireAdmin` checks a row in `admins` *and* that the account's address is
+   * this one, so a stray or mistaken grant cannot administer. It used to be a
+   * constant compiled into packages/db, which meant the single most important
+   * address in the system could only be changed by editing a query file and
+   * redeploying — and that a grant to any other address failed as a silent 403
+   * that looked like a bug in the portal.
+   *
+   * Defaulted rather than required: an unset value must keep the existing
+   * deployment working exactly as before, not refuse to boot.
+   */
+  ADMIN_EMAIL: z
+    .string()
+    .email('ADMIN_EMAIL must be an email address')
+    .default('jeesocietydev@gmail.com'),
+
   /** One-time setup code for the single bootstrap admin. Keep empty after setup. */
   ADMIN_BOOTSTRAP_SECRET: z
     .string()

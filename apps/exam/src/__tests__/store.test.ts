@@ -128,4 +128,46 @@ describe('IndexedDB round trip', () => {
     // A reset counter would make the server's `revision <` guard drop this.
     expect(second.get().revision).toBe(8);
   });
+
+  /**
+   * What submit relies on when local persistence fails.
+   *
+   * runSubmit flushes before it sends, and IndexedDB can reject at minute 180
+   * for reasons the lobby's storage check cannot predict — quota pressure,
+   * eviction, a locked-down machine. Submit treats that as non-fatal and sends
+   * `snapshot()` anyway, which is only correct if a rejected write leaves the
+   * answers and the revision intact. It does: the state is updated before the
+   * write is awaited, so the snapshot is the same whether the write landed or
+   * not. If that ever stops being true, submit would start sending stale
+   * answers on exactly the machines that are already in trouble.
+   */
+  it('still reports the current snapshot after a failed write', async () => {
+    const failing = vi.fn().mockRejectedValue(new Error('QuotaExceededError'));
+    const store = new AnswerStore(emptyState('attempt-quota'), failing, 0);
+
+    store.setAnswer('q1', 'C');
+    store.setAnswer('q21', '12');
+
+    await expect(store.flush()).rejects.toThrow('QuotaExceededError');
+
+    expect(store.snapshot()).toEqual({
+      attemptId: 'attempt-quota',
+      revision: 2,
+      answers: { q1: 'C', q21: '12' },
+    });
+
+    // And the store is still usable: a student carries on answering, and the
+    // next change still advances the revision the sync loop keys on.
+    store.setAnswer('q2', 'A');
+    expect(store.get().revision).toBe(3);
+    expect(store.answeredCount()).toBe(3);
+
+    // That change scheduled another write, which will fail the same way. It is
+    // awaited here rather than left to the debounce timer because the store
+    // fires scheduled saves as `void this.flush()`, so a rejection on that path
+    // is unhandled — real today, and out of scope for this change, but a test
+    // that leaves one behind reports a false positive for every later run.
+    await expect(store.flush()).rejects.toThrow('QuotaExceededError');
+    expect(store.snapshot().revision).toBe(3);
+  });
 });

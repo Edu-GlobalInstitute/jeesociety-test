@@ -18,14 +18,16 @@ export function adminResultRoutes({
   pool,
   auth,
   log,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
   log: Logger;
+  adminEmail: string;
 }): Router {
   const router = Router();
   router.use(express.json({ limit: '16kb' }));
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   const TestId = z.coerce.number().int().positive();
 
@@ -260,7 +262,7 @@ export function adminResultRoutes({
  */
 function releaseBlockers(params: {
   testStatus: string;
-  stats: { submitted: number; autoSubmitted: number; scored: number };
+  stats: { inProgress: number; submitted: number; autoSubmitted: number; scored: number };
   unscored: number;
 }): string[] {
   const blockers: string[] = [];
@@ -271,6 +273,24 @@ function releaseBlockers(params: {
   }
   if (sat === 0) {
     blockers.push('Nobody has submitted a paper for this test.');
+  }
+  /*
+   * Unfinalised papers, before anything about scoring.
+   *
+   * This is the gap the other two checks cannot cover: `unscored` below counts
+   * only attempts that were submitted, so a paper auto-submit never closed is
+   * absent from it, from `scored`, and from `sat`. Release would proceed, and
+   * those students would be told there is no submitted paper for their account
+   * while their answers sat in `attempts.answers` the whole time.
+   *
+   * Ordered ahead of the scoring blocker on purpose: running scoring first is
+   * wasted work, because auto-submit is what makes these attempts scoreable.
+   */
+  if (params.stats.inProgress > 0) {
+    blockers.push(
+      `${params.stats.inProgress} paper${params.stats.inProgress === 1 ? ' has' : 's have'} not `
+        + 'been finalised. Run auto-submit and wait for it to finish, then score again.',
+    );
   }
   if (params.unscored > 0) {
     blockers.push(

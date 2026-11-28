@@ -44,13 +44,20 @@ export function requireUser(auth: Auth): RequestHandler {
  *   admin_access_log there would be no trace of someone trying an admin
  *   account repeatedly.
  *
+ * The address is `adminEmail`, which comes from configuration (Env.ADMIN_EMAIL)
+ * rather than a constant in the query layer. A row in `admins` is necessary but
+ * not sufficient: the account must also be that address, so a grant made to the
+ * wrong user cannot administer. The cost of that belt-and-braces is that a grant
+ * to any other address fails as a 403 `not_admin` with nothing to say why, which
+ * is worth knowing when someone reports that the portal refuses them.
+ *
  * The grace period is what keeps this from being a lockout. The first admin
  * account is initialized through the bootstrap route (or, for an existing
  * account, by a one-time SQL grant), after which the admin can sign in and set
  * up an authenticator. An admin without 2FA is allowed through until
  * `mfa_grace_until`, and refused after it.
  */
-export function requireAdmin(auth: Auth, pool: Pool): RequestHandler {
+export function requireAdmin(auth: Auth, pool: Pool, adminEmail: string): RequestHandler {
   return async (req: Request, _res: Response, next: NextFunction) => {
     const user = await resolveSession(auth, req.headers);
 
@@ -74,7 +81,7 @@ export function requireAdmin(auth: Auth, pool: Pool): RequestHandler {
       return next(unauthorized());
     }
 
-    const standing = await adminQueries.adminStanding(user.id, pool);
+    const standing = await adminQueries.adminStanding(user.id, adminEmail, pool);
     if (!standing.is_admin) {
       void record('not_admin');
       return next(forbidden('not_admin', 'Admin access is required.'));

@@ -22,13 +22,15 @@ import { checkPhone } from '../lib/phone.js';
 export function adminCrmRoutes({
   pool,
   auth,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
+  adminEmail: string;
 }): Router {
   const router = Router();
   router.use(express.json({ limit: '64kb' }));
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   /* ---------------------------------------------------------------------- */
   /* GET /admin/metrics — the dashboard.                                     */

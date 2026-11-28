@@ -823,6 +823,52 @@ rather than open-ended.
 against it must be re-checked; or rate limiting is turned back on for the event,
 in which case `/attempt/sync`'s 2/min limit must be raised to admit the retries.
 
+### D-041: An unfinalised paper blocks the release, and the admin address is configuration
+
+Three findings from the pre-event audit, all at the edges rather than in the
+answer path itself, which held up under reading.
+
+**The release could publish a cohort that was missing people.** Every check on
+the results screen filtered on `submitted_at IS NOT NULL` — `countUnscored`,
+`scored`, `ranked`, and the submitted/auto-submitted totals. An attempt that was
+started and never finalised matches none of them, so a paper auto-submit had not
+closed was invisible to all three and the release went ahead without it. That
+student then read "our records show no submitted paper for your account" while
+their answers sat in `attempts.answers` the whole time. `attemptStats` now counts
+`in_progress` and `releaseBlockers` refuses on it, ahead of the scoring blocker
+because auto-submit is what makes those attempts scoreable in the first place.
+
+**Admin was one email, compiled in.** `adminStanding` ANDed a constant —
+`jeesocietydev@gmail.com`, written out twice, once in `queries/admin.ts` and
+again in `admin-bootstrap.ts` — into its WHERE clause. A row in `admins` for any
+other address was refused with a bare 403 `not_admin`, so granting admin to
+anyone else appeared to work and did nothing, and the address the whole portal
+depended on could only be changed by editing a query file. It is now
+`Env.ADMIN_EMAIL`, passed into `adminStanding` from `requireAdmin` rather than
+read in the query layer, because `packages/db` holds no configuration and this
+would have been the one place that stopped being true. The predicate itself is
+kept: a row in `admins` is still necessary but not sufficient.
+
+It had also been quietly failing 12 of the 16 admin tests, which signed up at a
+random address — so the surface that goes live, runs scoring and releases
+results had no behavioural coverage at all while this was true.
+
+**A failed flush hung the student on "Submitting…".** `submittingRef` was never
+reset and `runSubmit` was called as `void runSubmit()`, so an IndexedDB rejection
+at minute 180 escaped as an unhandled rejection and left the screen stuck with
+the button dead. Nothing was lost — the last sync is on the server and
+auto-submit finalises it — but it is the worst possible moment to show someone a
+screen that cannot be got out of. The guard is now released in `finally`, and a
+failed flush no longer stops the submit: what gets sent is `store.snapshot()`,
+which reads from memory and is current whether or not the write landed.
+
+**Rejected:** dropping the email predicate so the `admins` table means what it
+says. It would have been tidier, but it widens who can administer on the
+strength of one row, and the event is not the time to find out that is wrong.
+
+**Revisit if:** more than one person needs the portal, which the predicate
+forbids however the address is configured.
+
 ## 3. File map
 
 | Path | Responsibility | Notes |
@@ -1047,8 +1093,8 @@ cohort at once.
 | Submit fails repeatedly | Client retries 1/2/4/8/16 s, then shows "Your answers are saved. We're completing your submission." Auto-submit finalises the attempt. | None. |
 | Two tabs open | Both sync full state; the `revision <` guard means the higher revision wins and neither corrupts the other. | None. |
 | Out-of-order sync packets | The stale one matches no rows and returns 200 with the server's revision. | None. |
-
 | A worker dies mid-job | `locked_until` lapses after 5 minutes and another lane claims the job. `attempts_made` has already been incremented, so a job that kills workers repeatedly is marked `failed` after 3 tries rather than cycling forever. | None. |
+| Auto-submit did not run, so papers are still `in_progress` at release | The release refuses: `attemptStats` counts them and `releaseBlockers` names the number, ahead of the scoring blocker. Run auto-submit, score again, then release. Without this the cohort publishes without them and each reads "no submitted paper for your account" (D-041). | None — the answers are in `attempts.answers` throughout and auto-submit finalises them whenever it is run. |
 | A question's answer key is wrong | Correct `tests.answer_key` and re-run `mcq_score`. It is idempotent and deterministic, so it rescores the whole cohort consistently. There is no per-student override to get out of step with (D-038). | None. |
 | A webhook never arrives | The reconciliation job finds `payments` rows stuck in `created` older than 15 minutes and asks Razorpay directly, then marks them paid through the same code path the webhook uses. | None, within one 5-minute cycle. |
 | A webhook arrives twice | `razorpay_payment_id` is UNIQUE and `markPaid` guards on status: the second delivery applies nothing and still returns 200, so Razorpay stops retrying. | None. |

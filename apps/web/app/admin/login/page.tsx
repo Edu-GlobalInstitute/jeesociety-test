@@ -5,6 +5,16 @@ import { ApiError, api } from '../../../lib/api';
 import { getProfile, signIn, signOut } from '../../../lib/auth';
 import '../../auth.css';
 
+/*
+ * The admin address, for this form only.
+ *
+ * Not an authorisation check — the API decides, from its own ADMIN_EMAIL, and
+ * nothing here can grant access. This prefills the field and is the address the
+ * setup flow signs in with, so it has to agree with the API's value: if that
+ * one is ever changed, change this with it. It is a literal rather than a
+ * NEXT_PUBLIC_ var because this is a static export and the two would then
+ * disagree at build time instead of visibly here.
+ */
 const ADMIN_EMAIL = 'jeesocietydev@gmail.com';
 
 interface Standing {

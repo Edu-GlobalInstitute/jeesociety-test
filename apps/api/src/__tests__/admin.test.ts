@@ -4,6 +4,7 @@ import {
   createTest,
   createTestApi,
   makeAdmin,
+  signUpAdmin,
   markPaid,
   request,
   signUp,
@@ -21,8 +22,7 @@ let attemptId: string;
 beforeAll(async () => {
   api = await createTestApi('apiadmin');
   ({ testId } = await createTest(api));
-  admin = await signUp(api);
-  await makeAdmin(api, admin);
+  admin = await signUpAdmin(api);
   student = await signUp(api);
   await markPaid(api, student, testId);
   attemptId = await startAttempt(api, student, testId);
