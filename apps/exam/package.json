@@ -13,7 +13,8 @@
   "dependencies": {
     "@jee/shared": "workspace:*",
     "react": "18.3.1",
-    "react-dom": "18.3.1"
+    "react-dom": "18.3.1",
+    "katex": "0.16.11"
   },
   "devDependencies": {
     "@types/react": "18.3.18",
@@ -23,6 +24,7 @@
     "jsdom": "25.0.1",
     "typescript": "5.7.3",
     "vite": "6.0.7",
-    "vitest": "2.1.8"
+    "vitest": "2.1.8",
+    "@types/katex": "0.16.7"
   }
 }

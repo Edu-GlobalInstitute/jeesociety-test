@@ -2,8 +2,14 @@
 
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { buildReport } from '@jee/shared';
 import { ApiError, api } from '../../lib/api';
+import { QuestionReview, type ReviewQuestion } from './QuestionReview';
+import { ReportAnalysis } from './ReportAnalysis';
+import { MentorshipPage, ReportCover } from './ReportCover';
 import '../auth.css';
+// Before scorecard.css, so the page's own rules win where they overlap KaTeX's.
+import 'katex/dist/katex.min.css';
 import './scorecard.css';
 
 /**
@@ -16,7 +22,13 @@ import './scorecard.css';
  * inferred from is an early release by another name.
  *
  * After the launch it is the scorecard a student expects from a national test:
- * subject by subject, then the total, the rank and the percentile.
+ * subject by subject, then the total.
+ *
+ * What it deliberately never shows is where the student came: no rank, no
+ * percentile, no cohort size, no band. Those columns exist in the database and
+ * belong to the admin screens; the API does not send them here. A sixteen-year
+ * -old reading this should be looking at the chapters they lost marks in, not
+ * at a position in a queue of ten thousand.
  */
 
 interface SubjectRow {
@@ -37,11 +49,10 @@ interface Scorecard {
   message?: string;
   releasedAt?: string | null;
   score?: number | null;
-  rank?: number | null;
-  percentile?: number | null;
-  cohortSize?: number;
   subjects?: Record<string, SubjectRow>;
-  rewardBand?: { label: string; share: string } | null;
+  /** Present only once results are released — the API omits it before that. */
+  review?: ReviewQuestion[];
+  studentName?: string | null;
 }
 
 function Card() {
@@ -144,34 +155,53 @@ function Card() {
     { correct: 0, wrong: 0, unattempted: 0 },
   );
 
+  const maxMarks = Object.keys(data.subjects ?? {}).length * 100 || 300;
+
   return (
     <main className="sc">
       <div className="sc__sheet">
+        {/* Print-only: the cover sheet of the downloadable report. Hidden on
+            screen, where a cover page in front of the thing you are already
+            looking at would only be in the way. */}
+        <ReportCover
+          studentName={data.studentName ?? null}
+          testName={data.testName}
+          receipt={data.receipt}
+          submittedAt={data.submittedAt}
+          score={data.score ?? null}
+          maxMarks={maxMarks}
+          subjects={subjects.map(([label, row]) => ({
+            label,
+            correct: row.correct,
+            wrong: row.wrong,
+            unattempted: row.unattempted,
+            marks: row.marks,
+          }))}
+        />
+
         <header className="sc__head">
           <p className="sc__eyebrow">{data.testName}</p>
           <h1 className="sc__title">Scorecard</h1>
           <p className="sc__receipt-line">
             Receipt <span className="tnum">{data.receipt ?? '—'}</span>
           </p>
+          {/* window.print() rather than a generated PDF: the report is already
+              laid out as pages by the print stylesheet, so there is one
+              rendering path instead of two that can drift apart. Every browser
+              offers "Save as PDF" from this dialog. */}
+          <button type="button" className="sc__download" onClick={() => window.print()}>
+            Download report (PDF)
+          </button>
         </header>
 
-        {/* The two numbers a student looks for first. */}
+        {/* The number a student looks for first, and the only total on this
+            page that is about them rather than about a question. */}
         <div className="sc__headline">
           <div className="sc__big">
-            <span className="sc__big-label">All India Rank</span>
+            <span className="sc__big-label">Your score</span>
             <span className="sc__big-value tnum">
-              {data.rank?.toLocaleString('en-IN') ?? '—'}
-              {data.cohortSize ? (
-                <span className="sc__big-of"> / {data.cohortSize.toLocaleString('en-IN')}</span>
-              ) : null}
-            </span>
-          </div>
-          <div className="sc__big">
-            <span className="sc__big-label">Percentile</span>
-            <span className="sc__big-value tnum">
-              {data.percentile === null || data.percentile === undefined
-                ? '—'
-                : data.percentile.toFixed(2)}
+              {data.score ?? '—'}
+              <span className="sc__big-of"> / {maxMarks}</span>
             </span>
           </div>
         </div>
@@ -208,17 +238,22 @@ function Card() {
           </tfoot>
         </table>
 
-        {data.rewardBand ? (
-          <div className="sc__band">
-            <strong>{data.rewardBand.label}</strong>
-            <span> — you finished in {data.rewardBand.share}.</span>
-          </div>
-        ) : null}
-
         <p className="sc__fine">
           Marking: +4 for a correct answer, −1 for a wrong one, 0 for an unattempted one.
-          Percentile is the share of students who scored below you.
         </p>
+
+        {data.review ? <QuestionReview review={data.review} /> : null}
+
+        {data.review && data.review.length > 0 ? (
+          <>
+            <ReportAnalysis review={data.review} />
+            {/* The same figures the analysis prints. This used to re-derive the
+                total from hardcoded 5s and 4s, which is a second source of
+                truth for the one number the two pages must agree on — and
+                wrong outright for a question marked other than +4/-1. */}
+            <MentorshipPage report={buildReport(data.review)} />
+          </>
+        ) : null}
       </div>
     </main>
   );

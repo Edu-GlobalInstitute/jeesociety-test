@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { CLIENT_TIMING } from '@jee/shared';
 import { ApiError } from '../lib/api.js';
 import {
+  startSyncLoop,
   submitDelayMs,
   submitWithBackoff,
   syncHealth,
   syncOnce,
+  syncWithRetry,
   type SyncDeps,
 } from '../lib/sync.js';
 
@@ -71,6 +73,163 @@ describe('syncOnce', () => {
     const outcome = await syncOnce(deps({ send }));
     // Auto-submit owns the attempt from here; retrying would be noise.
     expect(outcome.stop).toBe(true);
+  });
+});
+
+describe('syncOnce retryability', () => {
+  const failWith = async (error: unknown) =>
+    syncOnce(deps({ send: vi.fn().mockRejectedValue(error) }));
+
+  it('marks a network failure retryable', async () => {
+    const outcome = await failWith(new Error('offline'));
+    expect(outcome.retryable).toBe(true);
+  });
+
+  it('marks a 5xx retryable', async () => {
+    const outcome = await failWith(new ApiError(503, 'unavailable', 'down'));
+    expect(outcome.retryable).toBe(true);
+  });
+
+  it('marks a 408 retryable despite the 4xx status', async () => {
+    const outcome = await failWith(new ApiError(408, 'timeout', 'timed out'));
+    expect(outcome.retryable).toBe(true);
+  });
+
+  it('does not retry a server refusal on the merits', async () => {
+    // A 4xx does not become true three seconds later; retrying spends a
+    // request to be told the same thing.
+    const outcome = await failWith(new ApiError(400, 'bad_request', 'malformed'));
+    expect(outcome.retryable).toBe(false);
+  });
+
+  it('never marks a closed window retryable', async () => {
+    const outcome = await failWith(new ApiError(403, 'window_closed', 'closed'));
+    expect(outcome.stop).toBe(true);
+    expect(outcome.retryable).toBe(false);
+  });
+});
+
+describe('syncWithRetry', () => {
+  it('does not sleep at all when the first attempt lands', async () => {
+    const sleep = vi.fn();
+    const outcome = await syncWithRetry(deps({ sleep }));
+    expect(outcome).toMatchObject({ status: 'sent', attempts: 1 });
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('retries on the documented 3/9 schedule', async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ ok: true, revision: 5, stale: false });
+    const waits: number[] = [];
+
+    const outcome = await syncWithRetry(
+      deps({ send, sleep: async (ms) => void waits.push(ms) }),
+    );
+
+    expect(outcome).toMatchObject({ status: 'sent', attempts: 3 });
+    expect(waits).toEqual([3_000, 9_000]);
+  });
+
+  it('gives up after the schedule rather than running into the next tick', async () => {
+    const send = vi.fn().mockRejectedValue(new Error('offline'));
+    const outcome = await syncWithRetry(deps({ send, sleep: async () => {} }));
+
+    // The next 90 s tick re-sends full state, so nothing is lost by stopping.
+    expect(outcome.status).toBe('failed');
+    expect(send).toHaveBeenCalledTimes(CLIENT_TIMING.syncRetryBackoffMs.length + 1);
+  });
+
+  it('stops immediately on a failure that cannot improve', async () => {
+    const send = vi.fn().mockRejectedValue(new ApiError(403, 'window_closed', 'closed'));
+    const sleep = vi.fn();
+    const outcome = await syncWithRetry(deps({ send, sleep }));
+
+    expect(outcome).toMatchObject({ stop: true, attempts: 1 });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('carries the answer given while the previous attempt was failing', async () => {
+    let revision = 5;
+    let answers: Record<string, string> = { q1: 'A' };
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue({ ok: true, revision: 6, stale: false });
+
+    await syncWithRetry(
+      deps({
+        send,
+        getSnapshot: () => ({ attemptId: 'a', revision, answers }),
+        // The student answers another question during the backoff.
+        sleep: async () => {
+          revision = 6;
+          answers = { q1: 'A', q2: 'C' };
+        },
+      }),
+    );
+
+    expect(send).toHaveBeenLastCalledWith(
+      expect.objectContaining({ revision: 6, answers: { q1: 'A', q2: 'C' } }),
+    );
+  });
+
+  it('fits its whole schedule well inside one sync interval', () => {
+    // The guarantee that a retry sequence can never still be running when the
+    // next tick fires.
+    const total = CLIENT_TIMING.syncRetryBackoffMs.reduce((a, b) => a + b, 0);
+    expect(total).toBeLessThan(CLIENT_TIMING.syncIntervalMs / 2);
+  });
+});
+
+describe('startSyncLoop', () => {
+  it('syncs on entry when asked', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockResolvedValue({ ok: true, revision: 5, stale: false });
+    const stop = startSyncLoop(deps({ send }), { intervalMs: 1_000, immediate: true });
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('never starts a sync while one is still in flight', async () => {
+    vi.useFakeTimers();
+    let release: (value: { ok: true; revision: number; stale: boolean }) => void = () => {};
+    const send = vi.fn().mockImplementation(
+      () => new Promise((resolve) => { release = resolve; }),
+    );
+    const stop = startSyncLoop(deps({ send }), { intervalMs: 1_000 });
+
+    // Three ticks pass while the first request hangs, as it would on the slow
+    // network where retries matter most.
+    await vi.advanceTimersByTimeAsync(3_500);
+    expect(send).toHaveBeenCalledTimes(1);
+
+    release({ ok: true, revision: 5, stale: false });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(send).toHaveBeenCalledTimes(2);
+
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('halts the interval once the window has closed', async () => {
+    vi.useFakeTimers();
+    const send = vi.fn().mockRejectedValue(new ApiError(403, 'window_closed', 'closed'));
+    const stop = startSyncLoop(deps({ send }), { intervalMs: 1_000 });
+
+    await vi.advanceTimersByTimeAsync(3_500);
+    // Not retried, and no further ticks: auto-submit owns the attempt now.
+    expect(send).toHaveBeenCalledTimes(1);
+
+    stop();
+    vi.useRealTimers();
   });
 });
 

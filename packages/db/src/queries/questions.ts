@@ -42,6 +42,12 @@ export interface QuestionRow {
   solution_text: string | null;
   solution_image_url: string | null;
   unit: string | null;
+  /** Syllabus chapter, for the post-results report. Never in the paper. */
+  chapter: string | null;
+  /** The specific idea inside the chapter. Never in the paper. */
+  topic: string | null;
+  /** 'easy' | 'moderate' | 'tough'. Never in the paper. */
+  difficulty: string | null;
   marks_correct: string;
   marks_wrong: string;
   created_at: Date;
@@ -51,7 +57,7 @@ export interface QuestionRow {
 const COLUMNS = `
   id, test_id, question_ref, subject, kind, sort_order, body, options,
   correct_answer, image_url, solution_text, solution_image_url, unit,
-  marks_correct, marks_wrong, created_at, updated_at
+  chapter, topic, difficulty, marks_correct, marks_wrong, created_at, updated_at
 `;
 
 /** Paper order: by subject as the paper lists them, then by position. */
@@ -82,6 +88,12 @@ export interface QuestionInput {
   solutionText: string | null;
   solutionImageUrl: string | null;
   unit: string | null;
+  /** Syllabus chapter, for the post-results report. Never reaches the paper. */
+  chapter: string | null;
+  /** The specific idea inside the chapter. Never reaches the paper. */
+  topic: string | null;
+  /** 'easy' | 'moderate' | 'tough'. Never reaches the paper. */
+  difficulty: string | null;
   marksCorrect: number;
   marksWrong: number;
 }
@@ -103,8 +115,9 @@ export function upsertQuestion(
     `INSERT INTO questions
        (test_id, question_ref, subject, kind, sort_order, body, options,
         correct_answer, image_url, solution_text, solution_image_url, unit,
-        marks_correct, marks_wrong)
-     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14)
+        chapter, topic, difficulty, marks_correct, marks_wrong)
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14,
+             $15, $16, $17)
      ON CONFLICT (test_id, question_ref) DO UPDATE SET
        subject = excluded.subject,
        kind = excluded.kind,
@@ -116,6 +129,9 @@ export function upsertQuestion(
        solution_text = excluded.solution_text,
        solution_image_url = excluded.solution_image_url,
        unit = excluded.unit,
+       chapter = excluded.chapter,
+       topic = excluded.topic,
+       difficulty = excluded.difficulty,
        marks_correct = excluded.marks_correct,
        marks_wrong = excluded.marks_wrong
      RETURNING ${COLUMNS}`,
@@ -132,6 +148,9 @@ export function upsertQuestion(
       input.solutionText,
       input.solutionImageUrl,
       input.unit,
+      input.chapter,
+      input.topic,
+      input.difficulty,
       input.marksCorrect,
       input.marksWrong,
     ],
@@ -278,6 +297,15 @@ export function validateQuestionSet(
     if (!(PAPER.subjects as readonly string[]).includes(question.subject)) {
       problems.push(`${ref}: "${question.subject}" is not a subject in this paper.`);
     }
+
+    // The chapter is what the post-results report groups by. A question without
+    // one is a hole in every student's report, and it cannot be filled
+    // afterwards from the marks alone — so the paper does not publish until
+    // someone has said which chapter this question belongs to. Required only
+    // for the strict (scholarship) paper: a quick mock is not a report.
+    if (strict && !question.chapter?.trim()) {
+      problems.push(`${ref}: no chapter set — the results report groups by chapter.`);
+    }
   }
 
   // Shape. Checked per subject as well as in total, because 75 questions that
@@ -362,10 +390,12 @@ export async function compilePaper(
         id: row.question_ref,
         kind: 'scq',
         subject: row.subject,
-        body: withImage(row.body, row.image_url),
+        body: row.body,
+        ...(row.image_url ? { imageUrl: row.image_url } : {}),
         options: (row.options ?? []).map((option) => ({
           key: option.key,
-          body: withImage(option.body, option.imageUrl ?? null),
+          body: option.body,
+          ...(option.imageUrl ? { imageUrl: option.imageUrl } : {}),
         })),
       };
     }
@@ -373,7 +403,8 @@ export async function compilePaper(
       id: row.question_ref,
       kind: 'integer',
       subject: row.subject,
-      body: withImage(row.body, row.image_url),
+      body: row.body,
+      ...(row.image_url ? { imageUrl: row.image_url } : {}),
       ...(row.unit ? { unit: row.unit } : {}),
     };
   });
@@ -397,19 +428,14 @@ export async function compilePaper(
   return { paper, answerKey, body, paperKey };
 }
 
-/**
- * Figures travel inside the body as Markdown.
- *
- * The exam client renders question bodies and option bodies; it has no field
- * for a separate image, and giving it one would mean changing the client, the
- * `Paper` type and the offline cache for every student. Appending the image as
- * Markdown puts the figure in the one place the client already draws, and keeps
- * `image_url` as its own editable column in the designer.
+/*
+ * Figures used to be appended into `body` as Markdown (`![figure](url)`), on
+ * the assumption that the client rendered it. It never did: the exam client
+ * draws bodies as text, so every figure reached the student as the literal
+ * characters of its own URL. They now travel as `imageUrl` on the question and
+ * on each option — see `FigureUrl` in @jee/shared — which is the field the
+ * client draws an <img> from and preloads during the lobby.
  */
-function withImage(body: string, imageUrl: string | null): string {
-  if (!imageUrl) return body;
-  return `${body}\n\n![figure](${imageUrl})`;
-}
 
 /* -------------------------------------------------------------------------- */
 /* Blob storage                                                                */

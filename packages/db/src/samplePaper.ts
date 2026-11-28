@@ -16,7 +16,10 @@ import { PAPER, type AnswerKey, type Paper, type Question } from '@jee/shared';
 
 const OPTION_KEYS = ['A', 'B', 'C', 'D'] as const;
 
-export function samplePaper(testId: number): { paper: Paper; answerKey: AnswerKey } {
+export function samplePaper(
+  testId: number,
+  name = `Sample Paper ${testId}`,
+): { paper: Paper; answerKey: AnswerKey } {
   const questions: Question[] = [];
   const answerKey: AnswerKey = {};
 
@@ -60,7 +63,7 @@ export function samplePaper(testId: number): { paper: Paper; answerKey: AnswerKe
   }
 
   return {
-    paper: { testId, name: `Sample Paper ${testId}`, durationMinutes: 180, questions },
+    paper: { testId, name, durationMinutes: 180, questions },
     answerKey,
   };
 }

@@ -187,8 +187,8 @@ export default function CompleteProfile() {
       <div className="auth__card auth__card--wide">
         <h1 className="auth__title">A few details</h1>
         <p className="auth__sub">
-          This is how we reach you about the paper, and how your rank is placed in the right
-          cohort. It takes a minute.
+          This is how we reach you about the paper, and how your report is matched to the
+          right class and year. It takes a minute.
         </p>
 
         <p className="auth__steps">

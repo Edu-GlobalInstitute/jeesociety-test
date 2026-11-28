@@ -1,4 +1,4 @@
-import type { SubjectScores } from '@jee/shared';
+import { PAPER, answerMatches, type SubjectScores } from '@jee/shared';
 import { one, rows, type Queryable } from '../query.js';
 
 /**
@@ -155,6 +155,8 @@ export interface ScorecardRow {
   subject_scores: SubjectScores | null;
   cohort_size: number;
   results_released_at: Date | null;
+  /** For the cover sheet of the downloadable report. */
+  student_name: string | null;
 }
 
 /**
@@ -174,13 +176,166 @@ export function getScorecard(
             a.submitted_at, a.total_score, a.rank, a.percentile, a.subject_scores,
             (SELECT count(*)::int FROM attempts c
               WHERE c.test_id = a.test_id AND c.rank IS NOT NULL) AS cohort_size,
-            t.results_released_at
+            t.results_released_at,
+            u."name" AS student_name
        FROM attempts a
        JOIN tests t ON t.id = a.test_id
+       JOIN "user" u ON u."id" = a.user_id
       WHERE a.user_id = $1 AND a.test_id = $2`,
     [params.userId, params.testId],
     db,
   );
+}
+
+/* -------------------------------------------------------------------------- */
+/* The per-question review                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One question as a student sees it back, after results are out.
+ *
+ * `yourAnswer` is what they actually submitted, verbatim — "12.0" stays
+ * "12.0", because a student checking a disputed mark needs to see the
+ * characters they typed, not a normalised version of them.
+ */
+export interface ReviewQuestion {
+  id: string;
+  subject: string;
+  /**
+   * Where this sat in the syllabus. Safe here and nowhere earlier: the paper is
+   * over, and "you lost 11 marks in Coordination Compounds" is the one thing a
+   * scorecard can say that a student can act on.
+   */
+  chapter: string | null;
+  topic: string | null;
+  kind: 'scq' | 'integer';
+  body: string;
+  imageUrl: string | null;
+  options: { key: string; body: string; imageUrl?: string }[];
+  unit: string | null;
+  /** Null when they never answered it. */
+  yourAnswer: string | null;
+  correctAnswer: string;
+  outcome: 'correct' | 'wrong' | 'unattempted';
+  /** What this question did to their total: +4, −1 or 0. */
+  marks: number;
+  /**
+   * The question's own marking, carried so the report can price a missed
+   * question without assuming the paper-wide +4/−1. A wrong answer's `marks`
+   * alone cannot tell you what a correct one would have been worth.
+   */
+  marksCorrect: number;
+  marksWrong: number;
+  solutionText: string | null;
+  solutionImageUrl: string | null;
+}
+
+interface ReviewRow {
+  question_ref: string;
+  subject: string;
+  chapter: string | null;
+  topic: string | null;
+  difficulty: string | null;
+  kind: 'scq' | 'integer';
+  body: string;
+  image_url: string | null;
+  options: { key: string; body: string; imageUrl?: string | null }[];
+  correct_answer: string | null;
+  unit: string | null;
+  solution_text: string | null;
+  solution_image_url: string | null;
+  marks_correct: string;
+  marks_wrong: string;
+  answers: Record<string, string>;
+}
+
+/**
+ * Every question of a test, paired with what one student answered.
+ *
+ * Read from `questions` rather than `tests.answer_key`: the two are compiled
+ * from each other and agree by construction, and `answer_key` is confined to
+ * queries/tests.ts (see the invariant test of the same name). This also gets
+ * the solution and its figure, which only exist on the question row.
+ *
+ * Returns rows, not a verdict. The caller decides whether release has happened
+ * — `getScorecard` reports that — so that the permission check lives in one
+ * place rather than being spread across every read that could leak a mark.
+ */
+export function readAttemptReview(
+  params: { userId: string; testId: number },
+  db?: Queryable,
+): Promise<ReviewRow[]> {
+  return rows<ReviewRow>(
+    `SELECT q.question_ref, q.subject, q.chapter, q.topic, q.difficulty, q.kind, q.body,
+            q.image_url, q.options, q.correct_answer, q.unit,
+            q.solution_text, q.solution_image_url,
+            q.marks_correct, q.marks_wrong,
+            a.answers
+       FROM questions q
+       JOIN attempts a ON a.test_id = q.test_id
+      WHERE q.test_id = $2 AND a.user_id = $1
+      ORDER BY array_position($3::text[], q.subject), q.sort_order, q.id`,
+    [params.userId, params.testId, PAPER.subjects as readonly string[]],
+    db,
+  );
+}
+
+/**
+ * Turns those rows into the review a student reads.
+ *
+ * The comparison is `answerMatches` — the same function the scorer uses — so a
+ * question marked wrong here is wrong there too. Doing it any other way is how
+ * a review ends up contradicting the score beside it, and a student who can
+ * point at that is right to.
+ *
+ * Marks come from the question's own columns rather than the global +4/−1, so
+ * a paper that ever marks a question differently reviews the way it scored.
+ */
+export function buildReview(rows: readonly ReviewRow[]): ReviewQuestion[] {
+  return rows.map((row) => {
+    const expected = (row.correct_answer ?? '').trim();
+    const raw = row.answers?.[row.question_ref];
+    const given = typeof raw === 'string' ? raw : '';
+    const attempted = given.trim().length > 0;
+
+    const outcome: ReviewQuestion['outcome'] = !attempted
+      ? 'unattempted'
+      : answerMatches(expected, given)
+        ? 'correct'
+        : 'wrong';
+
+    const marks =
+      outcome === 'correct'
+        ? Number(row.marks_correct)
+        : outcome === 'wrong'
+          ? Number(row.marks_wrong)
+          : 0;
+
+    return {
+      id: row.question_ref,
+      subject: row.subject,
+      chapter: row.chapter,
+      topic: row.topic,
+      difficulty: row.difficulty,
+      kind: row.kind,
+      body: row.body,
+      imageUrl: row.image_url,
+      options: (row.options ?? []).map((option) => ({
+        key: option.key,
+        body: option.body,
+        ...(option.imageUrl ? { imageUrl: option.imageUrl } : {}),
+      })),
+      unit: row.unit,
+      yourAnswer: attempted ? given : null,
+      correctAnswer: expected,
+      outcome,
+      marks,
+      marksCorrect: Number(row.marks_correct),
+      marksWrong: Number(row.marks_wrong),
+      solutionText: row.solution_text,
+      solutionImageUrl: row.solution_image_url,
+    };
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -240,6 +395,17 @@ export function listAttempts(
 
 export interface AttemptStats {
   registered: number;
+  /**
+   * Attempts that were started and never finalised.
+   *
+   * Counted because nothing else in the release path can see them: `countUnscored`
+   * and the scored/ranked figures below all filter on `submitted_at IS NOT NULL`,
+   * so a student whose paper auto-submit never closed is invisible to every other
+   * check. Releasing with these outstanding publishes a cohort that is missing
+   * people, and tells them "no submitted paper for your account" while their
+   * answers sit in `attempts.answers`.
+   */
+  inProgress: number;
   submitted: number;
   autoSubmitted: number;
   scored: number;
@@ -252,6 +418,7 @@ export async function attemptStats(testId: number, db?: Queryable): Promise<Atte
   const row = await one<Record<string, string>>(
     `SELECT
        count(*) FILTER (WHERE status = 'registered')     AS registered,
+       count(*) FILTER (WHERE status = 'in_progress')    AS in_progress,
        count(*) FILTER (WHERE status = 'submitted')      AS submitted,
        count(*) FILTER (WHERE status = 'auto_submitted') AS auto_submitted,
        count(*) FILTER (WHERE total_score IS NOT NULL)   AS scored,
@@ -264,6 +431,7 @@ export async function attemptStats(testId: number, db?: Queryable): Promise<Atte
 
   return {
     registered: Number(row?.registered ?? 0),
+    inProgress: Number(row?.in_progress ?? 0),
     submitted: Number(row?.submitted ?? 0),
     autoSubmitted: Number(row?.auto_submitted ?? 0),
     scored: Number(row?.scored ?? 0),

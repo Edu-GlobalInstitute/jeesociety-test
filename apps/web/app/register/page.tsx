@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import {
-  DIAGNOSTIC, MENTORSHIP, PAPER, REWARD_BANDS, TEST_FEE_PAISE, WHATSAPP_COMMUNITY_URL,
+  DIAGNOSTIC, MENTORSHIP, PAPER, REWARD_BANDS, TEST_FEE_PAISE,
 } from '@jee/shared/config';
 import { ApiError, api, openCheckout, type RazorpayOrder } from '../../lib/api';
 import { getProfile } from '../../lib/auth';
 import { TEST_WHEN } from '../../lib/testDate';
+import { ResultPanel } from './ResultPanel';
+import { WhatsAppInvite } from './WhatsAppInvite';
 import './register.css';
 
 /**
@@ -17,75 +19,28 @@ import './register.css';
  * may land a second or two later.
  */
 
-/**
- * The community invite, shown only after payment.
- *
- * Both paid states render this -- the one before the paper opens and the one
- * on exam day -- because a student who paid in November and a student arriving
- * on the morning are both people we want in the group, and a student who
- * dismissed it once has no other way back to it.
- *
- * Deliberate choices:
- *
- *   `target="_blank"` with `rel="noopener noreferrer"`. WhatsApp opens in its
- *   own app or tab; without this, a student on a phone leaves the registration
- *   page and loses the waiting-room link they were just given. noopener is not
- *   decoration -- without it the opened page gets a handle on this one through
- *   window.opener and can navigate it somewhere else.
- *
- *   It renders nothing when the URL is empty, so clearing the constant while
- *   rotating a link removes the button rather than shipping one that leads
- *   nowhere.
- *
- *   The wording says "follow the channel", not "join the community", because
- *   the destination is a broadcast channel: students receive updates there
- *   and cannot post or see each other. Promising a community and delivering
- *   a one-way feed is a small lie that costs trust on the first visit.
- *
- *   Secondary styling, not the gold button. On these screens the primary
- *   action is opening the waiting room; the community is an invitation, and
- *   two gold buttons would make a student guess which one registers them.
- */
-function WhatsAppInvite() {
-  if (!WHATSAPP_COMMUNITY_URL) return null;
-  return (
-    <div className="reg__community">
-      <p className="reg__community-why">
-        Follow the WhatsApp channel. Updates about the day, what to have ready, and
-        the result announcement all go out here first.
-      </p>
-      <a
-        className="reg__wa"
-        href={WHATSAPP_COMMUNITY_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-      >
-        <svg
-          className="reg__wa-icon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path
-            fill="currentColor"
-            d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.87 9.87 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2Zm0 18.15h-.01a8.23 8.23 0 0 1-4.19-1.15l-.3-.18-3.12.82.83-3.04-.2-.31a8.2 8.2 0 0 1-1.26-4.38c0-4.54 3.7-8.23 8.25-8.23 2.2 0 4.27.86 5.83 2.41a8.19 8.19 0 0 1 2.41 5.83c0 4.54-3.7 8.23-8.24 8.23Zm4.52-6.16c-.25-.12-1.47-.72-1.69-.81-.23-.08-.39-.12-.56.13-.16.24-.64.8-.78.97-.14.16-.29.18-.53.06-.25-.13-1.05-.39-1.99-1.23-.74-.66-1.23-1.47-1.38-1.72-.14-.25-.01-.38.11-.5.11-.11.25-.29.37-.43.13-.15.17-.25.25-.41.08-.17.04-.31-.02-.43-.06-.12-.56-1.34-.76-1.84-.2-.48-.41-.42-.56-.43h-.48c-.17 0-.43.06-.66.31-.22.25-.86.85-.86 2.07 0 1.22.89 2.4 1.01 2.56.12.17 1.75 2.67 4.23 3.74.59.26 1.05.41 1.41.52.59.19 1.13.16 1.56.1.47-.07 1.47-.6 1.67-1.18.21-.58.21-1.07.15-1.18-.06-.1-.22-.17-.47-.29Z"
-          />
-        </svg>
-        Follow the WhatsApp channel
-      </a>
-    </div>
-  );
-}
-
 interface Status {
   testId: number;
   name: string;
   startsAt: number;
+  endsAt: number;
   lobbyOpensAt: number;
   paid: boolean;
   /** False while the test is on sale but the exam surface is not open yet. */
   examOpen: boolean;
-  attempt: { id: string; status: string } | null;
+  /**
+   * Whether an admin has launched results. Never a score — the only thing this
+   * page does with it is decide between a wait and a link to the scorecard,
+   * and /results/:testId checks the same flag before it parts with a mark.
+   */
+  resultsReleased: boolean;
+  resultsReleasedAt: string | null;
+  attempt: {
+    id: string;
+    status: string;
+    submittedAt: string | null;
+    receipt: string | null;
+  } | null;
 }
 
 const RUPEES = TEST_FEE_PAISE / 100;
@@ -247,22 +202,50 @@ export default function Register() {
 
   const examUrl = process.env.NEXT_PUBLIC_EXAM_URL ?? 'http://localhost:5173';
 
+  /*
+   * Is the paper behind this student?
+   *
+   * Either they submitted, or the window has closed with an attempt on record —
+   * the second case covers a student who was cut off mid-paper, because
+   * auto-submit finalises those ten minutes after the window shuts and until it
+   * runs there is an attempt with no submitted_at. Both land on the same panel.
+   *
+   * `endsAt` is the server's, read from /test/status, so this does not turn on
+   * the student's own clock being right.
+   */
+  const paperIsBehindThem =
+    status !== null
+    && status.attempt !== null
+    && (status.attempt.submittedAt !== null || Date.now() > status.endsAt);
+
   return (
     <main className="reg">
       <div className="reg__card">
-        <p className="reg__step">Last step</p>
+        {/* Three phases of one card, and the words above the panel have to
+            match the one below it. A student who has sat the paper being told
+            "Last step" and "starts 29 November" is being addressed as though
+            the morning had not happened. */}
+        <p className="reg__step">
+          {paperIsBehindThem
+            ? status?.resultsReleased ? 'Your result' : 'After the paper'
+            : 'Last step'}
+        </p>
 
         {/* The reason, before the bill. A student who has got this far has
             already read the landing page; what they need here is the one
             sentence that says why today and not later. */}
         <h1 className="reg__title">
-          {status?.paid
-            ? 'Your place is held. Now keep the date.'
-            : (
-              <>
-                Your last chance to score <em>99%ile</em> in the January attempt.
-              </>
-            )}
+          {paperIsBehindThem
+            ? status?.resultsReleased
+              ? 'Your scorecard is ready.'
+              : 'You sat the paper. Results are coming.'
+            : status?.paid
+              ? 'Your place is held. Now keep the date.'
+              : (
+                <>
+                  Your last chance to score <em>99%ile</em> in the January attempt.
+                </>
+              )}
         </h1>
 
         {/* The test's own name and start time, straight from the server, so
@@ -270,9 +253,15 @@ export default function Register() {
         <p className="reg__when">
           <span className="reg__when-dot" aria-hidden="true" />
           <span>
-            {status
-              ? `${status.name}: starts ${new Date(status.startsAt).toLocaleString()}.`
-              : `Create an account, pay ₹${RUPEES}, and you are in.`}
+            {!status
+              ? `Create an account, pay ₹${RUPEES}, and you are in.`
+              : paperIsBehindThem
+                ? status.resultsReleased && status.resultsReleasedAt
+                  ? `${status.name}: results published `
+                    + `${new Date(status.resultsReleasedAt).toLocaleString()}.`
+                  : `${status.name}: the paper closed `
+                    + `${new Date(status.endsAt).toLocaleString()}.`
+                : `${status.name}: starts ${new Date(status.startsAt).toLocaleString()}.`}
           </span>
         </p>
 
@@ -284,6 +273,16 @@ export default function Register() {
           <section className="reg__panel">
             <p className="prose">Loading…</p>
           </section>
+        ) : paperIsBehindThem ? (
+          /* The paper is over for this student. Checked before the three
+             registration states below, all of which would otherwise send
+             someone who has already sat the test back to the waiting room. */
+          <ResultPanel
+            testId={status.testId}
+            released={status.resultsReleased}
+            submittedAt={status.attempt?.submittedAt ?? null}
+            receipt={status.attempt?.receipt ?? null}
+          />
         ) : status.paid && !status.examOpen ? (
           /* Paid, but the inside is not open yet. The receipt comes first: a
              student who has just paid and is not handed a test needs to be told
@@ -335,11 +334,16 @@ export default function Register() {
             </div>
 
             <ul className="reg__includes">
+              {/* This promised "your percentile among everyone who sits it"
+                  until the scorecard stopped showing standing (see the header
+                  comment in routes/results.ts). What is sold here has to be
+                  what the scorecard delivers. */}
               <li>
                 <span className="reg__tick" aria-hidden="true">✓</span>
                 <span>
                   A full <b>{PAPER.maxMarks}-mark</b> paper, 3 hours, on the JEE Main
-                  pattern, with your score and your percentile among everyone who sits it.
+                  pattern, with your score subject by subject and every question
+                  worked through afterwards.
                 </span>
               </li>
               <li>

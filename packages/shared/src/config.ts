@@ -204,6 +204,17 @@ export const CLIENT_TIMING = {
   idbDebounceMs: 300,
   /** Server sync cadence. Worst-case loss on a dead laptop. */
   syncIntervalMs: 90_000,
+  /**
+   * Backoff for retrying a failed sync, inside the same 90 s tick.
+   *
+   * Two retries, ~12 s in total, so a retry sequence can never still be running
+   * when the next tick fires. Without this a student on a flaky connection
+   * stays stale for a full 90 s per failed attempt, and a bad patch of network
+   * can hold them stale for minutes — which is the common failure in an
+   * all-India cohort, far more common than the dead laptop the interval above
+   * is sized for.
+   */
+  syncRetryBackoffMs: [3_000, 9_000],
   /** Quiet warning threshold on the sync indicator. Not alarming language. */
   staleSyncWarnMs: 4 * 60_000,
   /** Submission is spread across this window to flatten the end-of-test spike. */

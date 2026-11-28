@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { REWARD_BANDS } from '@jee/shared';
 import { results, tests, type Pool } from '@jee/db';
 import type { Auth } from '../auth.js';
 import { currentUser, requireUser } from '../middleware/session.js';
@@ -9,11 +8,21 @@ import { notFound } from '../middleware/errors.js';
 /**
  * The student's result.
  *
- * One rule governs this whole file: nothing here returns a mark, a rank or a
- * percentile until `tests.results_released_at` is set. Scoring runs the moment
- * the paper closes, so between submission and the announcement every attempt in
- * the database has a total — and a route that forgot this check would publish
- * the cohort early to anyone who refreshed.
+ * Two rules govern this whole file.
+ *
+ * No standing, ever. A student is told what they scored and what they got
+ * wrong; they are never told where that put them. `attempts.rank` and
+ * `attempts.percentile` are computed at release and are read by the admin
+ * screens alone — no route in this file selects them, and none should. A
+ * result that ranks a sixteen-year-old against ten thousand strangers is a
+ * different product from one that shows them which chapters they lost marks
+ * in, and this is the second kind.
+ *
+ * No marks before release. Nothing here returns a mark until
+ * `tests.results_released_at` is set. Scoring runs the moment the paper closes,
+ * so between submission and the announcement every attempt in the database has
+ * a total — and a route that forgot this check would publish the cohort early
+ * to anyone who refreshed.
  *
  * Before release the response is a receipt: submitted, when, and that results
  * are coming. Deliberately not a count of attempted questions or an echo of the
@@ -62,37 +71,27 @@ export function resultRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router
     }
 
     const total = card.total_score === null ? null : Number(card.total_score);
-    const percentile = card.percentile === null ? null : Number(card.percentile);
+
+    // Only reached once `released` is true above. The question-by-question
+    // review — what they put, what the paper wanted, and the worked solution —
+    // is the half of a result that teaches something, so it ships with the
+    // score rather than behind a second switch.
+    const review = results.buildReview(
+      await results.readAttemptReview({ userId: me.id, testId }, pool),
+    );
 
     res.json({
       ...base,
       releasedAt: card.results_released_at?.toISOString() ?? null,
       score: total,
-      rank: card.rank,
-      percentile,
-      cohortSize: card.cohort_size,
       subjects: card.subject_scores ?? {},
-      // The band is derived here rather than stored: it is a function of the
-      // percentile and the table in @jee/shared, and storing it would let the
-      // two disagree after a bands change.
-      rewardBand: percentile === null ? null : bandFor(percentile),
+      // For the cover sheet of the downloadable report.
+      studentName: card.student_name,
+      review,
     });
   });
 
   return router;
-}
-
-/**
- * The reward band a percentile falls in, or null for none.
- *
- * REWARD_BANDS is ordered top-down and its floors do not overlap, so the first
- * floor cleared is the band — see the comment on the constant.
- */
-function bandFor(percentile: number): { label: string; share: string } | null {
-  for (const band of REWARD_BANDS) {
-    if (percentile >= band.floor) return { label: band.label, share: band.share };
-  }
-  return null;
 }
 
 /**

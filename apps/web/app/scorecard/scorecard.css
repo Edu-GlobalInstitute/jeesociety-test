@@ -4,7 +4,7 @@
  * Built to be printed and shown to a parent, so it reads as a document rather
  * than a dashboard: a white sheet, a rule under the header, tabular figures,
  * and nothing that only makes sense on a screen. The two numbers a student
- * looks for first — rank and percentile — are given the weight; everything else
+ * looks for first — the score — is given the weight; everything else
  * supports them.
  *
  * Uses the Sunrise variables from globals.css. No new palette.
@@ -58,11 +58,15 @@
   color: var(--ink-soft, #5a6478);
 }
 
-/* ── Rank and percentile ──────────────────────────────────────────────── */
+/* ── The score ────────────────────────────────────────────────────────── */
+/*
+ * One tile, not two. This block held rank and percentile beside the score
+ * until standing was taken out of the student's result entirely; the grid is
+ * kept so the headline can hold a second figure again if one is ever added.
+ */
 
 .sc__headline {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 16px;
   margin-bottom: 26px;
 }
@@ -87,7 +91,7 @@
 .sc__big-value {
   display: block;
   font-family: 'Archivo', system-ui, sans-serif;
-  font-size: 2.1rem;
+  font-size: 2.6rem;
   font-weight: 800;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -149,16 +153,6 @@
 
 /* ── Reward band ──────────────────────────────────────────────────────── */
 
-.sc__band {
-  border: 1px solid var(--gold, #ffc93c);
-  border-left: 4px solid var(--gold, #ffc93c);
-  border-radius: 9px;
-  background: #fffaec;
-  padding: 13px 16px;
-  margin-bottom: 18px;
-  font-size: 0.94rem;
-}
-
 .sc__fine {
   margin: 0;
   font-size: 0.8rem;
@@ -198,7 +192,1282 @@
  * a card on a desk.
  */
 @media print {
+  /* The site's cream paper shows through under the last sheet otherwise. */
+  html, body { background: #fff; }
   .sc { background: #fff; padding: 0; }
   .sc__sheet { border: none; box-shadow: none; width: 100%; padding: 0; }
   .sc__big { background: #fff; }
+}
+
+/* ========================================================================== */
+/* Question-by-question review                                                */
+/* ========================================================================== */
+
+/*
+ * Shown under the scorecard once results are released. Colour carries the
+ * outcome, but never alone: every row also states it in words and shows the
+ * marks it moved, so the sheet survives grayscale printing and colour-blind
+ * readers. See OUTCOME_LABEL in QuestionReview.tsx.
+ */
+
+.rv__wrap {
+  margin-top: 40px;
+  border-top: 2px solid var(--navy, #1b2a49);
+  padding-top: 24px;
+}
+
+.rv__title {
+  font-size: 1.15rem;
+  margin: 0 0 16px;
+  color: var(--navy, #1b2a49);
+}
+
+/* ------------------------------------------------------------- filters -- */
+
+.rv__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+.rv__filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  font: inherit;
+  font-size: 0.86rem;
+  color: var(--ink-soft, #5a6478);
+  background: #fff;
+  border: 1px solid var(--rule, #e4d9c4);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.rv__filter--on {
+  color: #fff;
+  background: var(--navy, #1b2a49);
+  border-color: var(--navy, #1b2a49);
+}
+
+.rv__count {
+  font-size: 0.78rem;
+  opacity: 0.75;
+}
+
+.rv__subject {
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-faint, #8a91a0);
+  margin: 24px 0 10px;
+}
+
+.rv__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.rv__empty {
+  color: var(--ink-soft, #5a6478);
+  font-size: 0.9rem;
+}
+
+/* ----------------------------------------------------------- one question -- */
+
+/*
+ * The left edge carries the outcome as a thick rule. It survives printing,
+ * reads at a glance down a long list, and does not depend on hue alone being
+ * distinguishable.
+ */
+.rv {
+  border: 1px solid var(--rule, #e4d9c4);
+  border-left: 4px solid var(--ink-faint, #8a91a0);
+  border-radius: 6px;
+  padding: 14px 16px;
+  background: #fff;
+}
+
+.rv--correct { border-left-color: #1a7f4b; }
+.rv--wrong { border-left-color: #b42318; }
+.rv--unattempted { border-left-color: #8a91a0; }
+
+.rv__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.rv__num {
+  font-weight: 600;
+  color: var(--navy, #1b2a49);
+}
+
+.rv__badge {
+  font-size: 0.74rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+}
+
+.rv__badge--correct { color: #1a7f4b; }
+.rv__badge--wrong { color: #b42318; }
+.rv__badge--unattempted { color: #6b7280; }
+
+.rv__marks {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--ink-soft, #5a6478);
+}
+
+.rv__body {
+  font-family: Charter, 'Bitstream Charter', 'Iowan Old Style', Georgia, serif;
+  line-height: 1.6;
+  /* Authors type stems with their own line breaks; keep them. */
+  white-space: pre-wrap;
+  margin-bottom: 10px;
+}
+
+/* -------------------------------------------------------------- figures -- */
+
+.rv__figure {
+  margin: 10px 0;
+}
+
+.rv__img {
+  max-width: 100%;
+  height: auto;
+  /* Line art is black on transparency: give it a white plate of its own. */
+  background: #fff;
+  border: 1px solid var(--rule, #e4d9c4);
+  border-radius: 4px;
+  padding: 4px;
+}
+
+/* Matches the exam client's cap, so a graph option reads the same in review. */
+.rv__optionBody .rv__img { max-height: 180px; }
+
+/* -------------------------------------------------------------- options -- */
+
+.rv__options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.rv__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  font-size: 0.94rem;
+}
+
+/*
+ * The right answer is tinted green and the student's wrong one red. When they
+ * picked correctly, only one row is marked at all — which is the point: the
+ * eye should land on the gap between what they chose and what was wanted.
+ */
+.rv__option--correct {
+  background: #eaf6ef;
+  border-color: #1a7f4b;
+}
+
+.rv__option--yours {
+  background: #fdeceb;
+  border-color: #b42318;
+}
+
+.rv__key {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule, #e4d9c4);
+  border-radius: 50%;
+  font-size: 0.76rem;
+  font-weight: 600;
+  background: #fff;
+}
+
+.rv__optionBody { flex: 1; }
+
+.rv__tag {
+  flex: none;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-soft, #5a6478);
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------ integer answers -- */
+
+.rv__integer {
+  display: flex;
+  gap: 28px;
+  margin: 0;
+}
+
+.rv__integer dt {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-faint, #8a91a0);
+  margin-bottom: 2px;
+}
+
+.rv__integer dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--navy, #1b2a49);
+}
+
+/* ------------------------------------------------------------ solutions -- */
+
+.rv__toggle {
+  margin-top: 12px;
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 0.84rem;
+  color: var(--navy, #1b2a49);
+  background: #fff;
+  border: 1px solid var(--rule, #e4d9c4);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.rv__toggle:hover { border-color: var(--navy, #1b2a49); }
+
+.rv__solution {
+  margin-top: 12px;
+  padding: 12px 14px;
+  background: var(--paper, #faf4e8);
+  border-radius: 4px;
+}
+
+.rv__solutionText {
+  font-family: Charter, 'Bitstream Charter', 'Iowan Old Style', Georgia, serif;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+/* ---------------------------------------------------------------- maths -- */
+
+.math .katex { font-size: 1.04em; line-height: inherit; }
+
+.math .katex-display {
+  margin: 0.5em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* ----------------------------------------------------------------- small -- */
+
+@media (max-width: 560px) {
+  .rv__integer { gap: 18px; }
+  .rv__tag { display: none; }
+  .rv__option { font-size: 0.88rem; }
+}
+
+/*
+ * Printing. Solutions are collapsed in the DOM when closed, so a printed
+ * scorecard carries the review but not a wall of worked answers. Tints are
+ * kept because the left rule alone is what distinguishes rows, and every row
+ * states its outcome in words regardless.
+ */
+@media print {
+  .rv__filters, .rv__toggle { display: none; }
+  .rv { break-inside: avoid; }
+}
+/* ========================================================================== */
+/* The analysis report — JEESociety strategy-guide theme                      */
+/* ========================================================================== */
+
+/*
+ * Styled to match the printed strategy guide (Easiest Way to Score 120 in JEE
+ * Main), not the website. They are two deliberate systems from the same brand:
+ * the site is the sunrise palette in globals.css, the guide is maroon. A student
+ * who has read the guide should recognise this report as the same document
+ * family — the same maroon table head, the same Easy/Moderate and High/Medium
+ * pills, the same crimson rule under a heading.
+ *
+ * The tokens are scoped to the report rather than added to :root, so nothing
+ * here can reach the landing page or the scorecard above it.
+ *
+ * Laid out as pages, not as a scroll. On screen each .rp__page is a section; in
+ * print each becomes a sheet. There is one rendering path, so the download can
+ * never disagree with what the student saw.
+ */
+
+.rp,
+.rp__cover,
+.rp__mentor {
+  --jee-maroon: #5c1020;
+  --jee-maroon-deep: #460b17;
+  --jee-maroon-lift: #6e1426;
+  --jee-head: #7d1324;
+  --jee-crimson: #b01328;
+  --jee-pink: #f6dee3;
+  --jee-pink-soft: #fcf0f2;
+  --jee-gold: #e9b23c;
+  --jee-gold-soft: #e4c87c;
+  --jee-green: #1a7f4b;
+  --jee-green-soft: #e9f6ee;
+  --jee-amber: #9a6212;
+  --jee-amber-soft: #fbeedb;
+  --jee-ink: #1c1a1b;
+  --jee-ink-soft: #5e5a5c;
+  --jee-ink-faint: #8d8689;
+  --jee-hair: #e8dfe1;
+}
+
+.sc__download {
+  margin-top: 14px;
+  padding: 9px 18px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #fff;
+  background: #b01328;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sc__download:hover { background: #8e0f20; }
+
+.rp {
+  margin-top: 44px;
+  color: var(--jee-ink);
+}
+
+.rp__page {
+  padding-top: 26px;
+  margin-top: 34px;
+  border-top: 1px solid var(--jee-hair);
+}
+
+/* ---------------------------------------------------------- page heading -- */
+
+.rp__head { margin-bottom: 18px; }
+
+/*
+ * The crimson rule under a heading is the guide's one piece of recurring
+ * furniture. Drawn as a pseudo-element so the markup stays plain.
+ */
+.rp__title {
+  font-size: 1.3rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin: 0 0 10px;
+  color: var(--jee-ink);
+}
+
+.rp__title::after {
+  content: '';
+  display: block;
+  width: 46px;
+  height: 3px;
+  margin-top: 7px;
+  background: var(--jee-crimson);
+  border-radius: 2px;
+}
+
+.rp__sub {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--jee-ink-soft);
+}
+
+/* ---------------------------------------------------------------- tables -- */
+
+.rp__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+}
+
+/* The guide's signature: a solid maroon head with small caps in white. */
+.rp__table thead th {
+  text-align: left;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #fff;
+  background: var(--jee-head);
+  border: 0;
+  padding: 9px 8px;
+}
+
+.rp__table thead th:first-child { border-radius: 4px 0 0 4px; }
+.rp__table thead th:last-child { border-radius: 0 4px 4px 0; }
+
+.rp__table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--jee-hair);
+  vertical-align: top;
+}
+
+/* The "Physics total" band, taken straight from the guide. */
+.rp__table tfoot td {
+  background: var(--jee-pink);
+  border: 0;
+  border-top: 2px solid var(--jee-crimson);
+  font-weight: 700;
+  color: var(--jee-maroon);
+  padding: 10px 8px;
+}
+
+.rp__num { text-align: right; white-space: nowrap; }
+.rp__mid { text-align: center; white-space: nowrap; }
+
+.rp__topic {
+  color: var(--jee-ink-soft);
+  font-size: 0.82rem;
+}
+
+/*
+ * Outcome: a glyph AND the word. A printed report is read in grayscale and
+ * handed to a parent, and a tick alone is not something a screen reader can
+ * convey either.
+ */
+.rp__glyph { font-weight: 700; }
+.rp__row--correct .rp__glyph { color: var(--jee-green); }
+.rp__row--wrong .rp__glyph { color: var(--jee-crimson); }
+.rp__row--unattempted .rp__glyph { color: var(--jee-ink-faint); }
+
+.rp__outcomeWord { font-size: 0.78rem; color: var(--jee-ink-soft); }
+
+.rp__row--wrong td { background: var(--jee-pink-soft); }
+.rp__row--unattempted td { background: #fafafa; }
+
+/* ----------------------------------------------------------------- pills -- */
+
+/*
+ * Difficulty and priority as the guide draws them: Easy green, Moderate amber,
+ * High a solid crimson pill in white, Medium a quiet outline.
+ */
+.rp__level,
+.rp__prio {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 9px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.rp__level--easy { color: var(--jee-green); background: var(--jee-green-soft); }
+.rp__level--moderate { color: var(--jee-amber); background: var(--jee-amber-soft); }
+.rp__level--tough { color: var(--jee-crimson); background: var(--jee-pink); }
+.rp__level--unknown { color: var(--jee-ink-faint); background: #f1efef; }
+
+.rp__prio--high { color: #fff; background: var(--jee-crimson); }
+.rp__prio--medium { color: var(--jee-ink-soft); background: #f1efef; }
+
+.rp__gain { color: var(--jee-green); font-weight: 700; }
+
+/*
+ * The per-chapter outcome columns. Tinted, never carried by tint alone: the
+ * column heading says which is which, and the figure reads as a figure in
+ * grayscale.
+ */
+.rp__count--correct { color: var(--jee-green); font-weight: 600; }
+.rp__count--wrong { color: var(--jee-crimson); font-weight: 600; }
+.rp__count--skipped { color: var(--jee-ink-faint); }
+.rp__row--clean td { color: var(--jee-ink-soft); }
+
+/* A core chapter this paper never asked. Greyed and italicised in the gain
+   column so it reads as "no data" rather than as a zero the student scored. */
+.rp__row--absent td { color: var(--jee-ink-faint); }
+.rp__absent {
+  font-style: italic;
+  font-weight: 400;
+  font-size: 0.74rem;
+  color: var(--jee-ink-faint);
+}
+
+/* The paper's own wording for a chapter we name differently. */
+.rp__asked {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--jee-ink-faint);
+}
+
+/* --------------------------------------------------------------- verdict -- */
+
+.rp__verdict {
+  margin-top: 24px;
+  padding: 16px 18px;
+  background: var(--jee-pink-soft);
+  border-left: 4px solid var(--jee-crimson);
+  border-radius: 0 8px 8px 0;
+}
+
+.rp__verdict--clean { border-left-color: var(--jee-ink-faint); background: #fafafa; }
+
+.rp__verdictTitle {
+  margin: 0 0 12px;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--jee-maroon);
+}
+
+.rp__advice {
+  margin: 0;
+  /* The number is drawn by a counter below: a flex list item is no longer
+     display:list-item, which suppresses ::marker, and the priority order has
+     to stay visible. */
+  list-style: none;
+  padding-left: 0;
+  counter-reset: advice;
+  display: grid;
+  gap: 9px;
+}
+
+.rp__advice li {
+  padding-left: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+}
+
+.rp__advice li::before {
+  counter-increment: advice;
+  content: counter(advice);
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  display: grid;
+  place-items: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--jee-crimson);
+  border-radius: 50%;
+}
+
+.rp__adviceChapter { font-weight: 700; flex: none; color: var(--jee-ink); }
+
+.rp__adviceDetail {
+  font-size: 0.82rem;
+  color: var(--jee-ink-soft);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rp__adviceGain {
+  flex: none;
+  margin-left: auto;
+  padding-left: 10px;
+  font-weight: 800;
+  color: #14673c;
+}
+
+.rp__clean {
+  margin: 14px 0 0;
+  font-size: 0.84rem;
+  color: var(--jee-ink-soft);
+}
+
+.rp__order {
+  margin-top: 18px;
+  padding: 13px 15px;
+  font-size: 0.82rem;
+  line-height: 1.65;
+  color: var(--jee-ink-soft);
+  background: #faf7f7;
+  border-left: 3px solid var(--jee-crimson);
+  border-radius: 0 6px 6px 0;
+}
+
+.rp__order strong { color: var(--jee-ink); }
+
+.rp__note {
+  margin-top: 16px;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--jee-ink-soft);
+}
+
+/* ========================================================================== */
+/* Cover and mentorship — print only                                          */
+/* ========================================================================== */
+
+.rp__cover,
+.rp__mentor { display: none; }
+
+/* ----------------------------------------------------------------- small -- */
+
+@media (max-width: 680px) {
+  .rp__table { font-size: 0.78rem; }
+  .rp__table thead th,
+  .rp__table td { padding: 6px 4px; }
+  /* The topic column goes first: the chapter carries the meaning and the topic
+     is detail that can wait for the printout. */
+  .rp__table--questions .rp__topic,
+  .rp__table--questions th:nth-child(3) { display: none; }
+  .rp__outcomeWord { display: none; }
+  .rp__advice li { flex-wrap: wrap; }
+  .rp__adviceGain { margin-left: 0; padding-left: 0; }
+}
+
+/* ========================================================================== */
+/* Print — this is what "Download report" produces                            */
+/* ========================================================================== */
+
+@page {
+  size: A4;
+  margin: 14mm 12mm;
+}
+
+@media print {
+  /* Chrome drops background fills unless asked, and here they carry the brand
+     and the meaning both — the maroon table head, the outcome tints, the pills. */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+
+  .sc { background: #fff; padding: 0; }
+  .sc__sheet { border: none; box-shadow: none; width: 100%; padding: 0; }
+  .sc__download { display: none; }
+
+  /*
+   * The scorecard itself does not print.
+   *
+   * It is the screen's own furniture — a heading, a receipt line, a download
+   * button and the same subject table the cover carries. Printed, it landed in
+   * the tail of the cover sheet and spilled a second one, so the document
+   * opened on two pages of a thing the reader had already been handed.
+   */
+  .sc__head,
+  .sc__headline,
+  .sc__table,
+  .sc__fine { display: none; }
+
+  /*
+   * The questions and their solutions do NOT go in the downloaded report.
+   *
+   * They belong in the portal, where a student can filter to the ones they got
+   * wrong and open a solution at a time. On paper the same content was 29 of 38
+   * sheets — a wall nobody reads, burying the four pages of analysis that are
+   * the reason to keep the document at all. The PDF is the analysis; the portal
+   * is where you work through the paper.
+   */
+  .rv__wrap { display: none; }
+
+  /* Each page of the report starts a fresh sheet. */
+  .rp__page {
+    break-before: page;
+    border-top: 0;
+    padding-top: 0;
+    margin-top: 0;
+    /* Room for the running footer pinned below. */
+    padding-bottom: 14mm;
+    position: relative;
+  }
+
+  /* A table row split across two sheets is unreadable; keep each intact. */
+  .rp__table tr { break-inside: avoid; }
+  .rp__verdict, .rp__order { break-inside: avoid; }
+
+  /*
+   * The 25-question table has to fit one sheet — that is the point of the page,
+   * and a table that spills two rows onto a second sheet is worse than a dense
+   * one. Measured at 357mm against the 269mm of A4 content area, so the row
+   * padding and type size come down for print only; on screen there is no page
+   * to fit and the comfortable spacing stays.
+   */
+  .rp__table--questions { font-size: 0.72rem; }
+  .rp__table--questions td,
+  .rp__table--questions thead th { padding: 2.2px 6px; line-height: 1.25; }
+  .rp__table--questions .rp__topic { font-size: 0.68rem; }
+  .rp__table--questions .rp__level { padding: 0 6px; font-size: 0.62rem; }
+  .rp__table--questions .rp__outcomeWord { font-size: 0.66rem; }
+
+  /*
+   * The core table gained three outcome columns, so it is nine wide on a
+   * 186mm sheet. The chapter names are the only long cells; everything else
+   * is a number or a pill, so the squeeze goes on padding and on the numeric
+   * columns rather than on the names.
+   */
+  .rp__table--core { font-size: 0.76rem; table-layout: fixed; }
+  .rp__table--core td,
+  .rp__table--core thead th { padding: 4px 4px; line-height: 1.3; }
+  /* The headings wrap; the figures under them never do. A fixed layout with
+     nowrap headings is what ran "CORRECT WRONG SKIPPED" into each other. */
+  .rp__table--core thead th {
+    font-size: 0.55rem;
+    letter-spacing: 0.03em;
+    white-space: normal;
+    vertical-align: bottom;
+  }
+  .rp__table--core .rp__level,
+  .rp__table--core .rp__prio { padding: 1px 6px; font-size: 0.6rem; }
+  .rp__table--core th:nth-child(2) { width: 12mm; }
+  .rp__table--core th:nth-child(3) { width: 14mm; }
+  .rp__table--core th:nth-child(4) { width: 12mm; }
+  .rp__table--core th:nth-child(5) { width: 14mm; }
+  .rp__table--core th:nth-child(6) { width: 19mm; }
+  .rp__table--core th:nth-child(7) { width: 17mm; }
+  .rp__table--core th:nth-child(8) { width: 16mm; }
+  .rp__table--core th:nth-child(9) { width: 17mm; }
+  .rp__table--core .rp__asked { font-size: 0.64rem; }
+  .rp__table--core .rp__absent { font-size: 0.62rem; }
+
+  .rp__head { margin-bottom: 12px; }
+  .rp__title { font-size: 1.15rem; }
+
+  /* The guide's running footer, on every analysis sheet. */
+  .rp__page::after {
+    content: 'JEESociety · JEE Penultimate Test — Performance & Improvement Report';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-top: 6px;
+    border-top: 1px solid var(--jee-hair);
+    font-size: 0.62rem;
+    letter-spacing: 0.02em;
+    color: var(--jee-ink-faint);
+  }
+
+  .rp__cover,
+  .rp__mentor { display: block; break-before: page; }
+  /* The cover is the first sheet, so it must not push a blank page ahead. */
+  .rp__cover { break-before: auto; }
+
+  /* ------------------------------------------------------------- cover --- */
+
+  /*
+   * Full-bleed maroon with the guide's two circles. They are drawn as radial
+   * gradients rather than elements so there is nothing to position or clip, and
+   * the negative margins push the colour past the @page margin to the paper's
+   * edge — a cover with a white frame around it reads as a mistake.
+   */
+  .rp__cover {
+    margin: -14mm -12mm;
+    padding: 20mm 16mm;
+    min-height: 257mm;
+    color: #fff;
+    background-color: var(--jee-maroon);
+    background-image:
+      radial-gradient(circle at 76% 16%, var(--jee-maroon-lift) 0 34%, transparent 34.2%),
+      radial-gradient(circle at 88% 96%, var(--jee-maroon-lift) 0 22%, transparent 22.2%);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .rp__coverTop {
+    display: flex;
+    justify-content: flex-start;
+    align-items: baseline;
+    gap: 16px;
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .rp__coverBrand {
+    font-weight: 800;
+    letter-spacing: 0.2em;
+    font-size: 0.78rem;
+    color: var(--jee-gold);
+  }
+
+  .rp__coverKicker {
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  .rp__coverTitle {
+    font-size: 3.1rem;
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.025em;
+    margin: 0;
+    color: #fff;
+  }
+
+  .rp__coverTitleSub {
+    display: block;
+    font-size: 1.05rem;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: rgba(255, 255, 255, 0.78);
+    margin-top: 12px;
+  }
+
+  .rp__coverFor {
+    font-size: 1.05rem;
+    margin: 22px 0 26px;
+    color: rgba(255, 255, 255, 0.86);
+  }
+  .rp__coverFor strong { color: #fff; }
+
+  .rp__coverFacts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin: 0 0 24px;
+    padding: 16px 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.22);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+  }
+  .rp__coverFacts dt {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--jee-gold);
+  }
+  .rp__coverFacts dd {
+    margin: 4px 0 0;
+    font-size: 0.88rem;
+    color: rgba(255, 255, 255, 0.92);
+  }
+
+  .rp__coverScore {
+    display: flex;
+    gap: 32px;
+    align-items: center;
+    padding: 18px 20px;
+    background: rgba(0, 0, 0, 0.22);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+  }
+  .rp__coverScoreValue {
+    font-size: 3.2rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: #fff;
+  }
+  .rp__coverScoreMax {
+    font-size: 1.1rem;
+    font-weight: 400;
+    color: rgba(255, 255, 255, 0.6);
+    margin-left: 6px;
+  }
+  .rp__coverScoreLabel {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--jee-gold);
+  }
+  /*
+   * The subject split, set beside the total rather than under it. Hairlines
+   * only — a second bordered table inside the score block would read as a
+   * second score.
+   */
+  .rp__coverSplit {
+    border-collapse: collapse;
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.92);
+  }
+  .rp__coverSplit thead th {
+    padding: 0 0 5px 16px;
+    font-size: 0.54rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    text-align: right;
+    color: var(--jee-gold);
+  }
+  .rp__coverSplit tbody th {
+    padding: 4px 0;
+    font-weight: 600;
+    text-align: left;
+    color: rgba(255, 255, 255, 0.86);
+  }
+  .rp__coverSplit td {
+    padding: 4px 0 4px 16px;
+    text-align: right;
+  }
+  .rp__coverSplit tbody tr + tr th,
+  .rp__coverSplit tbody tr + tr td {
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .rp__coverContents {
+    margin: 26px 0 0;
+    padding-left: 18px;
+    font-size: 0.9rem;
+    line-height: 2;
+    color: rgba(255, 255, 255, 0.82);
+  }
+  .rp__coverContents::marker { color: var(--jee-gold); }
+
+  .rp__coverWhere {
+    margin: 20px 0 0;
+    padding: 12px 14px;
+    font-size: 0.8rem;
+    line-height: 1.55;
+    color: rgba(255, 255, 255, 0.8);
+    background: rgba(0, 0, 0, 0.18);
+    border-left: 3px solid var(--jee-gold);
+    border-radius: 0 6px 6px 0;
+  }
+  .rp__coverWhere strong { color: var(--jee-gold); }
+
+  .rp__coverFoot {
+    font-size: 0.66rem;
+    letter-spacing: 0.02em;
+    color: rgba(255, 255, 255, 0.55);
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+    padding-top: 10px;
+    margin: 24px 0 0;
+  }
+
+  /* --------------------------------------------------------- mentorship -- */
+
+  /*
+   * The printed mentorship spread, in the guide's own furniture: maroon sheet,
+   * gold feature cards, the alone/mentored pair with the white card on the
+   * right. The WhatsApp thread is drawn in CSS rather than dropped in as a
+   * screenshot, so it prints sharp, carries nobody's real messages, and names
+   * the student's own weakest chapter.
+   */
+  /*
+   * Sized to the printable area rather than bled to the paper edge: a forced
+   * page break drops the negative margin that would have bled it, so the sheet
+   * is laid out for the box it actually gets. The footer is pushed to the foot
+   * of that box by an auto margin, and the box is kept a few millimetres short
+   * of the 269mm content height so a rounding difference between browsers
+   * cannot push the footer onto a tenth sheet.
+   */
+  .rp__mentor {
+    margin: 0;
+    padding: 12mm 12mm 9mm;
+    min-height: 277mm;
+    color: #fff;
+    background-color: var(--jee-maroon);
+    background-image:
+      radial-gradient(circle at 96% 4%, var(--jee-maroon-lift) 0 22%, transparent 22.2%),
+      radial-gradient(circle at 4% 70%, var(--jee-maroon-deep) 0 26%, transparent 26.2%);
+    display: flex;
+    flex-direction: column;
+  }
+  /* The running footer belongs to the light sheets only. */
+  .rp__mentor::after,
+  .rp__cover::after { content: none; }
+
+  .rp__mentorTop {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 7mm;
+  }
+
+  /* The logo chip: the wordmark set small in a gold-ruled maroon tile. */
+  .rp__mentorMark {
+    flex: none;
+    padding: 7px 9px;
+    font-size: 0.5rem;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    color: var(--jee-gold);
+    background: var(--jee-maroon-deep);
+    border: 1px solid rgba(233, 178, 60, 0.45);
+    border-radius: 7px;
+  }
+
+  .rp__mentorKicker {
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--jee-gold);
+  }
+
+  .rp__mentorTitle {
+    font-size: 2.2rem;
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -0.025em;
+    margin: 0 0 11px;
+    color: #fff;
+  }
+  .rp__mentorTitle em { font-style: normal; color: var(--jee-gold); }
+
+  .rp__mentorLede {
+    font-size: 0.83rem;
+    line-height: 1.55;
+    margin: 0 0 9px;
+    color: rgba(255, 255, 255, 0.84);
+  }
+  .rp__mentorLede strong { color: #fff; }
+
+  /* A gold rule, not a box: the line it carries is the page's hinge. */
+  .rp__mentorQuote {
+    margin: 0 0 6mm;
+    padding: 2px 0 2px 12px;
+    border-left: 3px solid var(--jee-gold);
+    font-size: 0.86rem;
+    font-weight: 700;
+    line-height: 1.5;
+    color: #fff;
+  }
+
+  /* ------------------------------------------------ phone and the promise */
+
+  .rp__mentorSplit {
+    display: grid;
+    grid-template-columns: 72mm 1fr;
+    gap: 10mm;
+    align-items: center;
+    margin-bottom: 6mm;
+    break-inside: avoid;
+  }
+
+  .rp__phone {
+    padding: 7px 7px 10px;
+    background: #141214;
+    border-radius: 16px;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+
+  .rp__phoneHead {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px;
+    background: #11705a;
+    border-radius: 11px 11px 0 0;
+  }
+
+  .rp__phoneAvatar {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    display: grid;
+    place-items: center;
+    font-size: 0.46rem;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    color: #fff;
+    background: #e2703a;
+    border-radius: 50%;
+  }
+
+  .rp__phoneWho { display: block; line-height: 1.2; }
+  .rp__phoneWho strong { display: block; font-size: 0.8rem; font-weight: 700; color: #fff; }
+  .rp__phoneWho em {
+    display: block;
+    font-style: normal;
+    font-size: 0.6rem;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  .rp__phoneBody {
+    padding: 8px 7px 9px;
+    background: #efe7de;
+    border-radius: 0 0 11px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .rp__chat {
+    position: relative;
+    margin: 0;
+    max-width: 86%;
+    padding: 5px 7px 12px;
+    font-size: 0.62rem;
+    line-height: 1.38;
+    color: #15241c;
+    border-radius: 7px;
+  }
+  /* The student's own messages, in WhatsApp's green, pushed right. */
+  .rp__chat--out { align-self: flex-end; background: #d7f0c0; }
+  .rp__chat--in { align-self: flex-start; background: #fff; }
+
+  .rp__chat time {
+    position: absolute;
+    right: 8px;
+    bottom: 4px;
+    font-size: 0.5rem;
+    color: rgba(21, 36, 28, 0.5);
+  }
+
+  /* The call that ended the doubt — the point of the whole thread. */
+  .rp__chatCall {
+    align-self: center;
+    margin: 0;
+    padding: 3px 10px;
+    font-size: 0.58rem;
+    font-weight: 600;
+    color: #11705a;
+    background: #fff;
+    border-radius: 999px;
+  }
+  .rp__chatCall::before { content: '✆ '; }
+
+  .rp__mentorHero h3 {
+    margin: 0 0 8px;
+    font-size: 1.3rem;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.015em;
+    color: #fff;
+  }
+  .rp__mentorHero h3 em { font-style: normal; color: #5fd68d; }
+
+  .rp__mentorHero p {
+    margin: 0 0 9px;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: rgba(255, 255, 255, 0.82);
+  }
+  .rp__mentorHero p strong { color: #fff; }
+
+  .rp__mentorPromises {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 6px;
+  }
+  .rp__mentorPromises li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #fff;
+  }
+  .rp__tick { flex: none; }
+
+  /* ------------------------------------------------------- feature cards */
+
+  .rp__mentorGrid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 6mm;
+  }
+  /* Gold cards on the maroon, as the guide prints them: the four things the
+     programme actually hands over, not four adjectives. */
+  .rp__mentorGrid > div {
+    padding: 9px 11px;
+    background: var(--jee-gold-soft);
+    border-radius: 8px;
+    color: var(--jee-maroon-deep);
+    break-inside: avoid;
+  }
+  .rp__mentorIcon {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    margin-bottom: 5px;
+    color: var(--jee-gold-soft);
+    background: var(--jee-maroon-deep);
+    border-radius: 6px;
+  }
+  .rp__mentorGrid h4 {
+    margin: 0 0 3px;
+    font-size: 0.81rem;
+    font-weight: 800;
+    line-height: 1.25;
+    color: var(--jee-maroon-deep);
+  }
+  .rp__mentorGrid p {
+    margin: 0;
+    font-size: 0.68rem;
+    line-height: 1.4;
+    color: rgba(70, 11, 23, 0.82);
+  }
+
+  /* --------------------------------------------------- alone vs mentored */
+
+  .rp__mentorCompare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    margin-bottom: 5mm;
+    break-inside: avoid;
+  }
+  .rp__mentorCompare h4 {
+    margin: 0 0 8px;
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+  }
+  .rp__mentorCompare ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 5px;
+    font-size: 0.72rem;
+    line-height: 1.4;
+  }
+  .rp__mentorCompare li {
+    display: grid;
+    grid-template-columns: 13px 1fr;
+    gap: 7px;
+    align-items: start;
+  }
+  /* The mark is drawn in a cell of its own so a wrapped second line stays clear
+     of it — a hanging indent, which a list marker cannot give here. */
+  .rp__mentorCompare li::before { font-weight: 800; line-height: 1.4; }
+
+  .rp__mentorAlone {
+    padding: 11px 13px;
+    background: rgba(0, 0, 0, 0.26);
+    border-radius: 8px;
+    color: rgba(255, 255, 255, 0.7);
+  }
+  .rp__mentorAlone h4 { color: rgba(255, 255, 255, 0.52); }
+  .rp__mentorAlone li::before { content: '✕'; color: #e2607a; }
+
+  /* White card against the maroon, exactly as the guide sets it. */
+  .rp__mentorWith {
+    padding: 11px 13px;
+    background: #fff;
+    border-radius: 8px;
+    color: var(--jee-ink);
+  }
+  .rp__mentorWith h4 { color: var(--jee-crimson); }
+  .rp__mentorWith li::before { content: '✓'; color: var(--jee-green); }
+
+  .rp__mentorFoot {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 16px;
+    margin: auto 0 0;
+    padding-top: 9px;
+    border-top: 1px solid rgba(255, 255, 255, 0.18);
+    font-size: 0.64rem;
+    letter-spacing: 0.02em;
+    color: rgba(255, 255, 255, 0.5);
+  }
+  .rp__mentorFoot strong { font-weight: 700; color: var(--jee-gold); }
+
+  /* Solutions are excluded above, so the review's controls go with them. */
+  .rv__filters, .rv__toggle { display: none; }
 }

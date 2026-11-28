@@ -1,0 +1,929 @@
+/*
+ * The exam screen — the NTA test-centre layout a JEE student already knows.
+ *
+ * Why its own file: styles.css carries the house style for the arrival and
+ * post-submit screens, and every class here is prefixed (`ex-`, `q-`, `opt-`,
+ * `pal-`) so the two never reach into one another. Nothing in this file
+ * applies outside the three hours of the paper.
+ *
+ * The brief the house style sets still holds where it can:
+ *
+ *  1. No webfonts. A student on a bad connection must never see invisible
+ *     question text at minute zero. System stacks only; the character comes
+ *     from structure and colour.
+ *  2. Status is encoded by shape as well as colour — review states are
+ *     circles, answered/unanswered are squares — so the palette reads in
+ *     grayscale and to a colour-blind student.
+ *
+ * The one rule this file breaks is "no red, anywhere". The national pattern
+ * uses red for a visited-but-unanswered question and for the submit button,
+ * and every student sitting this paper has already met that convention in
+ * school mocks. Inventing a gentler palette here would cost them the one
+ * reading they do not have to think about, under time pressure, at minute 150.
+ * Red is therefore allowed in exactly two places — the palette's "not
+ * answered" cell and the submit control — and nowhere else. The timer stays
+ * dark and turns amber, never red, in its final minutes: that one is pure
+ * pressure with nothing to act on.
+ */
+
+/*
+ * `.gi` (the instructions screen) shares this scope so that the palette legend
+ * it prints is drawn from these very tokens. A legend with its own copy of the
+ * colours is a legend that goes stale the first time one of them changes.
+ */
+.ex,
+.gi {
+  --navy: #1e3a8a;
+  --navy-deep: #16306f;
+  --gold: #f59e0b;
+  --blue: #2563eb;
+  --blue-soft: #eff6ff;
+  --blue-line: #bfdbfe;
+  --green: #16a34a;
+  --green-deep: #15803d;
+  --red: #ef4444;
+  --red-deep: #dc2626;
+  --purple: #7c3aed;
+  --grey: #e2e8f0;
+  --grey-deep: #cbd5e1;
+
+  --ex-ink: #0f172a;
+  --ex-ink-soft: #475569;
+  --ex-ink-faint: #64748b;
+  --ex-rule: #e2e8f0;
+  --ex-surface: #ffffff;
+  --ex-sunk: #f8fafc;
+
+  --pal-width: 300px;
+
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  height: 100%;
+  background: var(--ex-surface);
+  color: var(--ex-ink);
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+/* ------------------------------------------------------------- top bar -- */
+
+.ex-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 11px 18px;
+  background: var(--navy);
+  color: #fff;
+  border-bottom: 3px solid var(--gold);
+}
+
+.ex-top__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 6px 11px;
+  border: 1px solid rgb(255 255 255 / 38%);
+  border-radius: 7px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.ex-top__name {
+  flex: 1 1 auto;
+  /* Without this a flex item refuses to shrink below its text, and the timer
+     is pushed off a phone screen. */
+  min-width: 0;
+  font-size: 1.3rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  /* A long test name truncates rather than pushing the timer off screen. */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ex-top__right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: none;
+}
+
+/*
+ * The timer. White plate on the navy bar — the one element a student glances
+ * at a hundred times, so it is read at speed and never searched for.
+ */
+.ex-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 18px;
+  background: #fff;
+  color: var(--ex-ink);
+  border: 2px solid var(--blue-line);
+  border-radius: 10px;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+/* The last ten minutes. Amber, not red: there is nothing here to act on. */
+.ex-timer--soon {
+  border-color: var(--gold);
+  color: #92400e;
+}
+
+.ex-timer__icon {
+  flex: none;
+  opacity: 0.75;
+}
+
+.ex-submit {
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 12px 24px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  cursor: pointer;
+}
+
+.ex-submit:hover {
+  background: var(--red-deep);
+}
+
+/* --------------------------------------------------------- subject tabs -- */
+
+.ex-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 16px 0;
+  background: var(--ex-surface);
+  border-bottom: 1px solid var(--ex-rule);
+}
+
+.ex-tab {
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  padding: 11px 22px;
+  border: 1px solid var(--ex-rule);
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  background: var(--ex-surface);
+  color: var(--ex-ink-soft);
+  cursor: pointer;
+  position: relative;
+  bottom: -1px;
+}
+
+.ex-tab:hover {
+  background: var(--ex-sunk);
+}
+
+.ex-tab[aria-selected='true'] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+
+.ex-tabs__right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 9px;
+  font-size: 0.78rem;
+  color: var(--ex-ink-faint);
+}
+
+/* Only shown on a narrow screen, where the palette is a drawer. */
+.ex-tabs__palette {
+  display: none;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 8px 14px;
+  border: 1px solid var(--grey-deep);
+  border-radius: 7px;
+  background: var(--ex-surface);
+  color: var(--ex-ink);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- body -- */
+
+.ex-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--pal-width);
+  min-height: 0;
+}
+
+.ex-paper {
+  display: flex;
+  overflow-x: hidden;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ex-surface);
+}
+
+.ex-paper__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 26px 32px 32px;
+}
+
+/* ------------------------------------------------------------ question -- */
+
+.q-card {
+  max-width: 78ch;
+}
+
+.q-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--ex-rule);
+}
+
+.q-head__number {
+  font-size: 1.3rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-head__total {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--grey-deep);
+  font-variant-numeric: tabular-nums;
+}
+
+.q-head__chips {
+  margin-left: auto;
+  display: flex;
+  gap: 10px;
+}
+
+.q-chip {
+  padding: 7px 14px;
+  border: 1px solid var(--ex-rule);
+  border-radius: 7px;
+  background: var(--ex-sunk);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ex-ink-faint);
+  white-space: nowrap;
+}
+
+/*
+ * The stem. Scoped overrides of the shared `.question__body` rule in
+ * styles.css — the serif and the honoured line breaks come from there, the
+ * size and rhythm from here.
+ */
+.q-card .question__body {
+  font-size: 1.12rem;
+  line-height: 1.6;
+  font-weight: 600;
+  font-family: inherit;
+  margin: 0 0 26px;
+  white-space: pre-wrap;
+}
+
+.q-card .figure {
+  margin: 0 0 26px;
+  text-align: left;
+}
+
+.q-card .figure__img {
+  max-width: 100%;
+  height: auto;
+  background: #fff;
+  border: 1px solid var(--ex-rule);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.q-card .opt__body .figure {
+  margin: 4px 0 0;
+}
+
+.q-card .opt__body .figure__img {
+  max-height: 180px;
+}
+
+/* --------------------------------------------------------------- options -- */
+
+.opts {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  padding: 17px 22px;
+  background: var(--ex-surface);
+  border: 1px solid var(--ex-rule);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.opt:hover {
+  background: var(--ex-sunk);
+  border-color: var(--grey-deep);
+}
+
+.opt--selected,
+.opt--selected:hover {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+
+.opt input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.opt__radio {
+  flex: none;
+  width: 21px;
+  height: 21px;
+  margin-top: 2px;
+  border: 2px solid var(--grey-deep);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+}
+
+.opt--selected .opt__radio {
+  border-color: var(--blue);
+}
+
+.opt--selected .opt__radio::after {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.opt__key {
+  flex: none;
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--ex-ink);
+  min-width: 22px;
+}
+
+.opt__body {
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.opt:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* -------------------------------------------------------- integer answer -- */
+
+.q-integer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.q-integer__input {
+  font: inherit;
+  width: 100%;
+  max-width: 280px;
+  padding: 15px 20px;
+  border: 1px solid var(--grey-deep);
+  border-radius: 10px;
+  background: var(--ex-surface);
+  color: var(--ex-ink);
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.q-integer__input:focus {
+  border-color: var(--blue);
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+
+.q-integer__unit {
+  font-size: 1.05rem;
+  color: var(--ex-ink-soft);
+}
+
+.q-integer__hint {
+  margin-top: 10px;
+  font-size: 0.8rem;
+  color: var(--ex-ink-faint);
+}
+
+/* ---------------------------------------------------------- action bar -- */
+
+.ex-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px 20px;
+  background: var(--ex-surface);
+  border-top: 1px solid var(--ex-rule);
+}
+
+.ex-foot__right {
+  margin-left: auto;
+  display: flex;
+  gap: 12px;
+}
+
+.ex-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 14px 22px;
+  border: 1px solid var(--grey-deep);
+  border-radius: 9px;
+  background: var(--ex-surface);
+  color: var(--ex-ink);
+  cursor: pointer;
+}
+
+.ex-btn:hover:not(:disabled) {
+  background: var(--ex-sunk);
+  border-color: var(--ex-ink-faint);
+}
+
+.ex-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ex-btn--review[aria-pressed='true'] {
+  border-color: var(--purple);
+  background: #f5f0ff;
+  color: #5b21b6;
+}
+
+.ex-btn--save {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
+}
+
+.ex-btn--save:hover:not(:disabled) {
+  background: var(--green-deep);
+  border-color: var(--green-deep);
+}
+
+/* ------------------------------------------------------------- palette -- */
+
+.ex-palette {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--ex-surface);
+  border-left: 1px solid var(--ex-rule);
+}
+
+.pal-candidate {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--ex-rule);
+}
+
+.pal-candidate__avatar {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--ex-rule);
+  border-radius: 8px;
+  background: var(--ex-sunk);
+  color: var(--ex-ink-faint);
+}
+
+.pal-candidate__name {
+  display: block;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pal-candidate__roll {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ex-ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.pal-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 13px 10px;
+  padding: 15px 16px;
+  border-bottom: 1px solid var(--ex-rule);
+}
+
+.pal-legend__item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.73rem;
+  line-height: 1.2;
+  color: var(--ex-ink-soft);
+}
+
+/* The wide one: both the colour and the dot need room to be read. */
+.pal-legend__item--wide {
+  grid-column: 1 / -1;
+}
+
+.pal-badge {
+  position: relative;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  background: var(--grey);
+  color: var(--ex-ink-soft);
+  font-size: 0.74rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.pal-badge--not-answered {
+  background: var(--red);
+  color: #fff;
+}
+
+.pal-badge--answered {
+  background: var(--green);
+  color: #fff;
+}
+
+.pal-badge--review,
+.pal-badge--answered-review {
+  background: var(--purple);
+  color: #fff;
+  border-radius: 50%;
+}
+
+/* Answered *and* marked: the review circle with the answered colour on it. */
+.pal-badge--answered-review::after,
+.pal-cell--answered-review::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--green);
+  border: 2px solid #fff;
+}
+
+.pal-subject {
+  padding: 11px 16px;
+  background: var(--blue-soft);
+  border-bottom: 1px solid var(--blue-line);
+  color: var(--navy);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.pal-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  align-content: start;
+  gap: 12px;
+  padding: 16px;
+}
+
+.pal-cell {
+  position: relative;
+  font: inherit;
+  /* Square, so that the review states are circles rather than ellipses. */
+  aspect-ratio: 1;
+  max-height: 52px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: var(--grey);
+  color: var(--ex-ink-soft);
+  font-size: 0.95rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pal-cell:hover {
+  filter: brightness(0.95);
+}
+
+.pal-cell--not-answered {
+  background: var(--red);
+  color: #fff;
+}
+
+.pal-cell--answered {
+  background: var(--green);
+  color: #fff;
+}
+
+/* Shape, not colour alone: review states are round. */
+.pal-cell--review,
+.pal-cell--answered-review {
+  background: var(--purple);
+  color: #fff;
+  border-radius: 50%;
+}
+
+.pal-cell--current {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------- modal -- */
+
+.ex-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(15 23 42 / 55%);
+}
+
+.ex-modal__card {
+  width: min(460px, 100%);
+  background: var(--ex-surface);
+  border-radius: 14px;
+  padding: 26px 26px 22px;
+  box-shadow: 0 24px 60px -20px rgb(15 23 42 / 55%);
+}
+
+.ex-modal__title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+
+.ex-modal__lede {
+  margin: 0 0 18px;
+  font-size: 0.92rem;
+  color: var(--ex-ink-soft);
+  line-height: 1.5;
+}
+
+.ex-modal__counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--ex-rule);
+  border: 1px solid var(--ex-rule);
+  border-radius: 10px;
+  overflow: hidden;
+  margin-bottom: 22px;
+}
+
+.ex-modal__count {
+  background: var(--ex-surface);
+  padding: 13px 15px;
+}
+
+.ex-modal__count b {
+  display: block;
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ex-modal__count span {
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ex-ink-faint);
+}
+
+.ex-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.ex-btn--danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.ex-btn--danger:hover:not(:disabled) {
+  background: var(--red-deep);
+  border-color: var(--red-deep);
+}
+
+/* -------------------------------------------------------------- mobile -- */
+
+/*
+ * Below 980px the palette becomes a drawer. It is opened from the tab strip
+ * and closed by a tap anywhere outside it — a phone cannot spare 300px of
+ * width to the OMR sheet while a question is being read, and a palette that
+ * pushed the stem into a narrow column would cost more than it gives.
+ */
+@media (max-width: 980px) {
+  .ex-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ex-tabs__palette {
+    display: inline-block;
+  }
+
+  /*
+   * Three section tabs do not fit across a phone. They scroll sideways, and
+   * the palette button is pinned to the right edge of that scroller so it is
+   * reachable without finding it first.
+   */
+  .ex-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-right: 0;
+  }
+
+  .ex-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ex-tab {
+    flex: none;
+    padding: 10px 16px;
+    font-size: 0.88rem;
+  }
+
+  .ex-tabs__right {
+    position: sticky;
+    right: 0;
+    flex: none;
+    gap: 0;
+    padding: 0 12px 9px 10px;
+    background: var(--ex-surface);
+    box-shadow: -10px 0 10px -8px rgb(15 23 42 / 18%);
+  }
+
+  /* The sync state belongs on a screen with room for it. */
+  .ex-tabs__right .save {
+    display: none;
+  }
+
+  .ex-palette {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    width: min(330px, 86vw);
+    border-left: 1px solid var(--ex-rule);
+    box-shadow: -18px 0 50px -24px rgb(15 23 42 / 60%);
+    transform: translateX(100%);
+    transition: transform 0.18s ease;
+  }
+
+  .ex-palette--open {
+    transform: translateX(0);
+  }
+
+  .ex-palette__backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    border: 0;
+    padding: 0;
+    background: rgb(15 23 42 / 45%);
+  }
+
+  .ex-paper__scroll {
+    padding: 20px 18px 26px;
+  }
+
+  .q-head__chips {
+    margin-left: 0;
+  }
+
+  .ex-top {
+    flex-wrap: wrap;
+    gap: 10px 12px;
+  }
+
+  .ex-top__name {
+    font-size: 1.05rem;
+  }
+
+  .ex-timer {
+    font-size: 1.1rem;
+    padding: 7px 13px;
+  }
+
+  .ex-submit {
+    padding: 10px 16px;
+  }
+
+  .ex-btn {
+    flex: 1;
+    padding: 13px 12px;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+  }
+
+  .ex-foot {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .ex-foot__right {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ex-palette {
+    transition: none;
+  }
+}
+
+/*
+ * Legends and labels that only a screen reader needs. Visually gone, still in
+ * the accessibility tree — a radio group with no legend announces as a loose
+ * pile of buttons.
+ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* The save indicator comes from styles.css; it only needs to sit quietly here. */
+.ex-tabs__right .save {
+  font-size: 0.76rem;
+}

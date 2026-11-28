@@ -73,12 +73,42 @@ export interface AttemptFlag {
 /* Paper                                                                       */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A figure. Its own field rather than Markdown inside `body`, because the exam
+ * client draws text and images differently: a figure must survive a narrow
+ * phone screen, carry its own alt text, and be preloaded during the lobby so
+ * that minute 150 does not depend on the network. A URL appended into prose
+ * can do none of those, and renders as literal characters in a client that has
+ * no Markdown parser.
+ *
+ * Always a path on the API's own origin (`/papers/images/<id>`), served
+ * immutable and `nosniff` — see routes/papers.ts.
+ */
+export type FigureUrl = string;
+
+/**
+ * One option of a single-correct question, as it appears in the compiled
+ * paper. Either text, a figure, or both.
+ *
+ * Named apart from `QuestionOption` in @jee/db, which is the editable row the
+ * designer writes: that one allows `imageUrl: null`, this one omits the field
+ * entirely, so the blob carries no keys whose value is "nothing".
+ */
+export interface PaperOption {
+  key: string;
+  body: string;
+  /** A figure-only option is ordinary in physics, so `body` may be empty. */
+  imageUrl?: FigureUrl;
+}
+
 export interface ScqQuestion {
   id: QuestionId;
   kind: 'scq';
   subject: string;
   body: string;
-  options: { key: string; body: string }[];
+  /** A figure for the stem, shown under the body. */
+  imageUrl?: FigureUrl;
+  options: PaperOption[];
 }
 
 /**
@@ -91,6 +121,8 @@ export interface IntegerQuestion {
   kind: 'integer';
   subject: string;
   body: string;
+  /** A figure for the stem, shown under the body. */
+  imageUrl?: FigureUrl;
   /** Shown next to the input, e.g. "m/s²". Display only — never marked on. */
   unit?: string;
 }

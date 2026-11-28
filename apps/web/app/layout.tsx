@@ -12,9 +12,9 @@ export const metadata: Metadata = {
   description:
     `One full JEE paper, sat on the same morning across India: ${PAPER.totalCount} questions `
     + `in three hours for ${PAPER.maxMarks} marks, ₹${RUPEES} to enter. `
-    + `Finish in the top 1% of the rank list and win ${MENTORSHIP.months} months `
+    + `Finish in the top 1% and win ${MENTORSHIP.months} months `
     + `of one-to-one mentorship from ${MENTORSHIP.mentors}, a ₹${WORTH} seat, free; the next two `
-    + 'percentile bands take a shorter seat and a half-price one. '
+    + 'bands take a shorter seat and a half-price one. '
     + TEST_WHEN,
 };
 

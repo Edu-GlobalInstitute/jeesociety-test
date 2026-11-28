@@ -223,6 +223,75 @@ body {
   font-size: 1.1rem;
   line-height: 1.62;
   margin: 0 0 24px;
+  /* Authors type stems with their own line breaks — a table of values, or
+     "Statement I / Statement II". Honour them instead of collapsing to prose. */
+  white-space: pre-wrap;
+}
+
+/* ------------------------------------------------------------- figures -- */
+
+/*
+ * A figure sits on its own line, centred, and never wider than the column.
+ * `height: auto` with a max-width is what lets a 900px circuit diagram survive
+ * a 360px phone: it scales instead of forcing a sideways scroll, which on a
+ * touch screen is how a student loses their place mid-question.
+ */
+.figure {
+  margin: 0 0 24px;
+  text-align: center;
+}
+
+.figure__img {
+  max-width: 100%;
+  height: auto;
+  /* A white plate under line art: question figures are overwhelmingly black
+     ink on transparency, which would vanish if the page is ever dark. */
+  background: #fff;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  padding: 6px;
+}
+
+/* Inside an option the figure is the answer, so it carries no extra margin. */
+.option__body .figure {
+  margin: 4px 0 0;
+  text-align: left;
+}
+
+/*
+ * Option figures are capped so four of them still fit on one screen, but not so
+ * hard that a graph-matching question becomes unreadable — in those, telling the
+ * four shapes apart IS the question, and 140px left the axis labels too small to
+ * read on a phone.
+ */
+.option__body .figure__img {
+  max-height: 180px;
+}
+
+/* ---------------------------------------------------------------- maths -- */
+
+/*
+ * KaTeX sets its own font size relative to the surrounding text. Inline maths
+ * must not change the line height of the paragraph it sits in, or a stem with
+ * three formulas in it ends up unevenly leaded and hard to read quickly.
+ */
+.math {
+  white-space: normal;
+}
+
+.math .katex {
+  font-size: 1.05em;
+  line-height: inherit;
+}
+
+/*
+ * A formula too wide for a phone scrolls inside its own box rather than
+ * widening the page. Only the formula moves; the question stays put.
+ */
+.math .katex-display {
+  margin: 0.6em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 /* --------------------------------------------------------------- options -- */
@@ -284,6 +353,17 @@ body {
 .option__body {
   font-family: Charter, 'Bitstream Charter', 'Iowan Old Style', Georgia, serif;
   line-height: 1.5;
+}
+
+/*
+ * A figure-only option has no text to set its height, so the row would collapse
+ * to the height of its letter badge and the four options would read as a list
+ * of circles. Give it room to breathe.
+ */
+.option--figure {
+  align-items: center;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 
 .option:focus-within {
@@ -659,5 +739,331 @@ a.btn {
 
   .timer {
     font-size: 1.25rem;
+  }
+}
+
+/* --------------------------------------------- general instructions (lobby) */
+/*
+ * The arrival screen. It is the one page in this client a student reads rather
+ * than works in, so it is laid out as a single sheet: a heading, the rules in
+ * a scroll of their own, and one control at the bottom that is off until the
+ * paper opens.
+ *
+ * Two departures from the house style above, both scoped to `.gi` and neither
+ * touching the exam screen:
+ *
+ *  - Soft corners and a wider measure. This page is read once, at rest, before
+ *    the clock starts; the sharp 3px rule exists to keep the working interface
+ *    quiet over three hours, which is not what this screen does.
+ *  - A heavier display size for the title. Still the system stack — rule 1 is
+ *    not bent here, because a lobby that waits on a webfont is a lobby that can
+ *    be waiting at the start instant.
+ *
+ * The palette chips are the navigator's own `.pal-badge`, rendered from the
+ * list it exports, so the legend cannot drift from the thing it describes — a
+ * chip that does not match what the student is about to see is worse than no
+ * chip. That now includes the red "not answered" badge: the exam screen took
+ * the national pattern's colours deliberately (see exam-screen.css), and a
+ * legend that softened them would be teaching the wrong key.
+ */
+
+.gi {
+  --gi-radius: 14px;
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 40px var(--gutter) 56px;
+}
+
+.gi__card {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: calc(var(--gi-radius) + 6px);
+  padding: 40px clamp(20px, 5vw, 48px) 32px;
+  box-shadow: 0 1px 2px rgb(22 32 42 / 6%), 0 12px 32px -18px rgb(22 32 42 / 28%);
+}
+
+.gi__head {
+  text-align: center;
+}
+
+.gi__logo {
+  display: inline-block;
+  border-radius: 8px;
+  margin: 0 0 18px;
+}
+
+.gi__title {
+  font-size: clamp(1.9rem, 5vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.gi__subtitle {
+  margin: 10px 0 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+/* The countdown. Prominent, because it is the only fact on this page that
+   changes, and the reason a student is told to stay put. */
+.gi__clock {
+  margin: 28px 0 0;
+  padding: 18px 20px;
+  border-radius: var(--gi-radius);
+  background: var(--accent-soft);
+  text-align: center;
+  display: grid;
+  gap: 2px;
+}
+
+.gi__clockLabel {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.gi__clockValue {
+  font-size: 2.6rem;
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--ink);
+}
+
+.gi__clockFoot {
+  font-size: 0.84rem;
+  color: var(--ink-soft);
+}
+
+.gi__clock--open {
+  background: var(--answered-soft);
+}
+
+.gi__clock--open .gi__clockLabel {
+  color: var(--answered);
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+}
+
+/* The rules, in a scroll of their own so the control below is always in view. */
+.gi__scroll {
+  margin-top: 24px;
+  padding: 26px clamp(18px, 3vw, 30px);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  border-radius: var(--gi-radius);
+  max-height: min(46vh, 420px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.gi__lede {
+  margin: 0 0 18px;
+  font-weight: 700;
+  font-size: 1rem;
+}
+
+.gi__list {
+  margin: 0;
+  padding: 0 0 0 1.4em;
+  display: grid;
+  gap: 18px;
+  font-size: 0.97rem;
+  line-height: 1.6;
+  color: var(--ink-soft);
+}
+
+.gi__list strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.gi__list > li::marker {
+  color: var(--ink-faint);
+  font-weight: 700;
+}
+
+/* The palette legend: the navigator's cells at the size they are drawn there,
+   so what is promised here is what appears on the right of the paper. */
+/*
+ * The palette legend. The badges are `.pal-badge`, straight from the exam
+ * screen's stylesheet, so what a student is shown here is drawn by the same
+ * rules as the panel they will use — see PALETTE_LEGEND in Navigator.tsx.
+ */
+.gi__legend {
+  list-style: none;
+  margin: 14px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.gi__legend > li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.gi__checks {
+  margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.gi__checksTitle {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  margin: 0 0 12px;
+}
+
+.gi__checkList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 9px;
+}
+
+.gi__check {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+  gap: 11px;
+  align-items: start;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.gi__checkMark {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--rule-strong);
+  display: grid;
+  place-items: center;
+  font-size: 0.7rem;
+  margin-top: 2px;
+}
+
+.gi__check--ok .gi__checkMark {
+  background: var(--answered);
+  border-color: var(--answered);
+  color: #fff;
+}
+
+.gi__check--bad .gi__checkMark {
+  background: var(--review);
+  border-color: var(--review);
+  color: #fff;
+}
+
+.gi__checkDetail {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--ink-faint);
+}
+
+.gi__alert {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border-radius: var(--gi-radius);
+  border: 1px solid var(--review);
+  background: var(--review-soft);
+  color: var(--ink);
+  font-size: 0.92rem;
+}
+
+.gi__alert--soft {
+  border-color: var(--rule-strong);
+  background: var(--surface-sunk);
+}
+
+/* ---- the one control ---- */
+
+.gi__foot {
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+  text-align: center;
+}
+
+.gi__accept {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  text-align: left;
+  max-width: 56ch;
+  margin: 0 auto 22px;
+  font-size: 0.94rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gi__accept input {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.gi__begin {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 16px 40px;
+  min-width: 260px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent);
+  color: #fff;
+  cursor: pointer;
+}
+
+.gi__begin:hover:not(:disabled) {
+  background: #19405f;
+  border-color: #19405f;
+}
+
+.gi__begin:disabled {
+  background: var(--surface-sunk);
+  border-color: var(--rule-strong);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+  letter-spacing: 0.04em;
+}
+
+.gi__hint {
+  margin: 14px 0 0;
+  font-size: 0.86rem;
+  color: var(--ink-faint);
+}
+
+@media (max-width: 540px) {
+  .gi {
+    padding-top: 24px;
+  }
+
+  .gi__card {
+    padding: 28px 18px 24px;
+  }
+
+  .gi__begin {
+    width: 100%;
+    min-width: 0;
+    padding: 16px 20px;
   }
 }

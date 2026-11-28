@@ -1,27 +1,25 @@
 import { useEffect, useRef } from 'react';
-import { LIMITS, MCQ_MARKS, type Question } from '@jee/shared';
+import { LIMITS, type Question } from '@jee/shared';
+import { Figure, RichText } from './QuestionContent.js';
 
 /**
- * One question. Single-correct questions render as a radio group; integer
- * questions render a short numeric field.
+ * One question, laid out the way the national pattern lays it out: the number
+ * and its section on one line, the stem under it, and the options as full-width
+ * rows a student can hit anywhere.
  *
- * Both are marked identically (+4 / −1), so the header says so once and the
- * student never has to work out which rule applies to the question in front of
- * them.
+ * The controls are not here — they live in the action bar at the foot of the
+ * exam screen, fixed, so that a long stem scrolls under them instead of pushing
+ * "Save & next" off the bottom of a laptop screen.
  */
 
 export interface QuestionViewProps {
   question: Question;
+  /** 1-based position in the whole paper, as the student counts it. */
   number: number;
+  /** How many questions the paper has, for "Question 12 / 75". */
+  total: number;
   value: string;
-  marked: boolean;
   onChange: (value: string) => void;
-  onToggleReview: () => void;
-  onClear: () => void;
-  onPrev: () => void;
-  onNext: () => void;
-  hasPrev: boolean;
-  hasNext: boolean;
 }
 
 /**
@@ -47,60 +45,82 @@ export function filterIntegerInput(raw: string): string {
   return `${negative ? '-' : ''}${joined}`.slice(0, LIMITS.maxAnswerChars);
 }
 
-export function QuestionView(props: QuestionViewProps) {
-  const { question, number, value } = props;
+/**
+ * Section A is the single-correct block, Section B the numerical one — the
+ * same two-section shape as the paper these students are sitting this for.
+ */
+export function sectionLabel(question: Question): string {
+  return question.kind === 'scq' ? 'Section A' : 'Section B';
+}
+
+export function kindLabel(question: Question): string {
+  return question.kind === 'scq' ? 'Single correct' : 'Numerical';
+}
+
+export function QuestionView({ question, number, total, value, onChange }: QuestionViewProps) {
   const input = useRef<HTMLInputElement>(null);
 
   // Focus moves with the question so keyboard navigation does not strand the
-  // student in the navigator.
+  // student in the palette.
   useEffect(() => {
     if (question.kind === 'integer') input.current?.focus();
   }, [question.id, question.kind]);
 
   return (
-    <article className="question">
-      <header className="question__head">
-        <span className="question__number tnum">Question {number}</span>
-        <span className="question__kind">
-          {question.kind === 'scq' ? 'One correct option' : 'Integer answer'}
-        </span>
-        <span className="question__marks tnum">
-          +{MCQ_MARKS.correct} / {MCQ_MARKS.wrong}
-        </span>
+    <article className="q-card">
+      <header className="q-head">
+        <h1 className="q-head__number">
+          Question {number}
+          <span className="q-head__total"> / {total}</span>
+        </h1>
+        <div className="q-head__chips">
+          <span className="q-chip">{sectionLabel(question)}</span>
+          <span className="q-chip">{kindLabel(question)}</span>
+        </div>
       </header>
 
-      <p className="question__body">{question.body}</p>
+      <p className="question__body">
+        <RichText body={question.body} />
+      </p>
+
+      {question.imageUrl ? (
+        <Figure url={question.imageUrl} label={`Figure for question ${number}`} />
+      ) : null}
 
       {question.kind === 'scq' ? (
-        <fieldset className="options">
-          <legend className="muted" style={{ marginBottom: 8 }}>
-            Choose one
-          </legend>
+        <fieldset className="opts">
+          <legend className="sr-only">Choose one option</legend>
           {question.options.map((option) => (
             <label
               key={option.key}
-              className={`option${value === option.key ? ' option--selected' : ''}`}
+              className={`opt${value === option.key ? ' opt--selected' : ''}`}
             >
               <input
                 type="radio"
                 name={question.id}
                 value={option.key}
                 checked={value === option.key}
-                onChange={() => props.onChange(option.key)}
+                onChange={() => onChange(option.key)}
               />
-              <span className="option__key" aria-hidden="true">
-                {option.key}
+              <span className="opt__radio" aria-hidden="true" />
+              <span className="opt__key" aria-hidden="true">
+                {option.key}.
               </span>
-              <span className="option__body">{option.body}</span>
+              <span className="opt__body">
+                {option.body ? <RichText body={option.body} /> : null}
+                {option.imageUrl ? (
+                  <Figure url={option.imageUrl} label={`Option ${option.key}`} />
+                ) : null}
+              </span>
             </label>
           ))}
         </fieldset>
       ) : (
         <>
-          <div className="integer">
+          <div className="q-integer">
             <input
               ref={input}
-              className="integer__input tnum"
+              className="q-integer__input"
               // `text` with inputMode rather than type="number": a number field
               // scrolls its value on a trackpad gesture and silently swallows
               // what it considers invalid, both of which lose a student's answer.
@@ -112,51 +132,19 @@ export function QuestionView(props: QuestionViewProps) {
               value={value}
               aria-label={`Answer to question ${number}`}
               placeholder="Your answer"
-              onChange={(event) => props.onChange(filterIntegerInput(event.target.value))}
+              onChange={(event) => onChange(filterIntegerInput(event.target.value))}
             />
             {question.unit ? (
-              <span className="integer__unit" aria-hidden="true">
+              <span className="q-integer__unit" aria-hidden="true">
                 {question.unit}
               </span>
             ) : null}
           </div>
-          <div className="integer__meta">
-            <span>
-              Digits only{question.unit ? `, in ${question.unit}` : ''}. Saved as you type.
-            </span>
-          </div>
+          <p className="q-integer__hint">
+            Digits only{question.unit ? `, in ${question.unit}` : ''}. Saved as you type.
+          </p>
         </>
       )}
-
-      <div className="actions">
-        <button type="button" className="btn" onClick={props.onPrev} disabled={!props.hasPrev}>
-          Previous
-        </button>
-        <button
-          type="button"
-          className="btn btn--review"
-          aria-pressed={props.marked}
-          onClick={props.onToggleReview}
-        >
-          {props.marked ? 'Marked to come back to' : 'Mark to come back to'}
-        </button>
-        <button
-          type="button"
-          className="btn"
-          onClick={props.onClear}
-          disabled={value.length === 0}
-        >
-          Clear answer
-        </button>
-        <button
-          type="button"
-          className="btn btn--primary btn--spacer"
-          onClick={props.onNext}
-          disabled={!props.hasNext}
-        >
-          Next
-        </button>
-      </div>
     </article>
   );
 }

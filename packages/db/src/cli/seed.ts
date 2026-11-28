@@ -14,6 +14,7 @@ import { samplePaper } from '../samplePaper.js';
  *   pnpm seed -- --starts-in 2     test starts in 2 minutes
  *   pnpm seed -- --duration 10     10-minute window instead of 180
  *   pnpm seed -- --admin a@b.c     promote an existing user to admin
+ *   pnpm seed -- --name 'Mock 3'   name the test (default: Penultimate)
  *   pnpm seed -- --locked          seed the test as `scheduled`, so the exam
  *                                  client shows its coming-soon screen
  *
@@ -32,6 +33,8 @@ function arg(name: string, fallback?: string): string | undefined {
 const startsInMinutes = Number(arg('starts-in', '35'));
 const durationMinutes = Number(arg('duration', '180'));
 const adminEmail = arg('admin');
+/** The name on the top bar of the exam screen. */
+const testName = arg('name', 'Penultimate')!;
 /**
  * The seeded test goes in `live` so a local run exercises the whole flow
  * end to end. `--locked` seeds `scheduled` instead, which is how the test sits
@@ -55,7 +58,7 @@ const created = await one<{ id: number }>(
         VALUES ($1, $2, $3, $4, $5)
      RETURNING id`,
   [
-    `Dev Test ${new Date().toISOString().slice(0, 16)}`,
+    testName,
     startsAt,
     endsAt,
     lobbyOpensAt,
@@ -64,7 +67,7 @@ const created = await one<{ id: number }>(
 );
 const testId = created!.id;
 
-const { paper, answerKey } = samplePaper(testId);
+const { paper, answerKey } = samplePaper(testId, testName);
 const paperKey = generatePaperKey();
 const blob = await encryptPaper(paper, paperKey);
 

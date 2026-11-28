@@ -99,9 +99,10 @@ export default function ResultsPage() {
     if (
       !window.confirm(
         `Publish results to all ${sat} students who sat ${status.testName}?\n\n`
-        + 'Every one of them will be able to see their marks, rank and percentile '
-        + 'immediately. You can withdraw them again, but students who have already '
-        + 'looked will have seen them.',
+        + 'Every one of them will be able to see their marks and their '
+        + 'question-by-question report immediately. Rank and percentile stay on this '
+        + 'screen — no student is shown their standing. You can withdraw results again, '
+        + 'but students who have already looked will have seen them.',
       )
     ) {
       return;
@@ -239,7 +240,8 @@ export default function ResultsPage() {
                   {status.releasedAt
                     ? new Date(status.releasedAt).toLocaleString('en-IN')
                     : 'an unknown date'}
-                  . Every student who sat the paper can see their marks, rank and percentile.
+                  . Every student who sat the paper can see their marks and their report.
+                  Rank and percentile are worked out for this screen only.
                 </p>
                 <button type="button" className="btn btn--danger" disabled={busy} onClick={withdraw}>
                   Withdraw results
@@ -248,9 +250,10 @@ export default function ResultsPage() {
             ) : (
               <>
                 <p className="ap__sub">
-                  Computes the rank list and makes every scorecard visible at once. Ranks are
-                  worked out now rather than during scoring, so the list is final the moment it
-                  is published.
+                  Computes the rank list for this screen and makes every scorecard visible at
+                  once. Ranks are worked out now rather than during scoring, so the list is
+                  final the moment it is published. Students see their marks and their report;
+                  no scorecard shows a rank or a percentile.
                 </p>
                 <button
                   type="button"

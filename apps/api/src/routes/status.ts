@@ -41,6 +41,13 @@ export function statusRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router
       paperUrl: test.paper_url,
       paid,
       examOpen: isExamOpen(test.status),
+      // Whether the admin has launched results, and when. A date, never a
+      // mark: the dashboard needs to know which of two things to say — "we
+      // will announce for everyone at once" or "your scorecard is ready" —
+      // and it cannot know that without being told. Every route that returns
+      // an actual score checks the same flag again (routes/results.ts).
+      resultsReleased: test.results_released_at !== null,
+      resultsReleasedAt: test.results_released_at?.toISOString() ?? null,
       attempt: attempt
         ? {
             id: attempt.id,
@@ -92,6 +99,10 @@ export function statusRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router
           examOpen: isExamOpen(test.status),
           paid,
           canEnter: isExamOpen(test.status) && paid,
+          // Same two fields as /test/status, for the same reason: the row
+          // needs to render either a wait or a link to the scorecard.
+          resultsReleased: test.results_released_at !== null,
+          resultsReleasedAt: test.results_released_at?.toISOString() ?? null,
           attempt: attempt
             ? {
                 id: attempt.id,

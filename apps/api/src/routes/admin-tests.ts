@@ -26,10 +26,12 @@ export function adminTestRoutes({
   pool,
   auth,
   log,
+  adminEmail,
 }: {
   pool: Pool;
   auth: Auth;
   log: Logger;
+  adminEmail: string;
 }): Router {
   const router = Router();
   // Bigger than the 64kb the other admin routes take: a bulk upload is 75
@@ -37,7 +39,7 @@ export function adminTestRoutes({
   // looks like. Images do not come through here — they are uploaded separately
   // and referenced by URL.
   router.use(express.json({ limit: '4mb' }));
-  router.use(requireAdmin(auth, pool));
+  router.use(requireAdmin(auth, pool, adminEmail));
 
   /* ---------------------------------------------------------------------- */
   /* Tests                                                                   */
@@ -199,10 +201,33 @@ export function adminTestRoutes({
     });
   });
 
+  /**
+   * A figure's address.
+   *
+   * `POST /admin/uploads/image` answers with a root-relative
+   * `/papers/images/<id>` — relative on purpose, so a stored question keeps
+   * working if the API ever moves host — and that value is meant to go straight
+   * into a question. `z.string().url()` rejected exactly that, so uploading a
+   * figure and saving the question it belongs to could not both succeed.
+   *
+   * An absolute `https://` address is still accepted for a CDN-hosted figure.
+   * Plain `http` is not: the exam is served over TLS and a mixed-content image
+   * is one a browser refuses to draw, which on the day looks like a question
+   * with no diagram rather than a configuration mistake.
+   */
+  const FigureUrlSchema = z
+    .string()
+    .trim()
+    .max(2000)
+    .refine(
+      (value) => /^\/papers\/images\/[0-9a-f]{16,64}$/.test(value) || value.startsWith('https://'),
+      'Use an uploaded figure, or an https:// address.',
+    );
+
   const OptionSchema = z.object({
     key: z.string().trim().min(1).max(4),
     body: z.string().max(4000).default(''),
-    imageUrl: z.string().url().max(2000).nullable().optional(),
+    imageUrl: FigureUrlSchema.nullable().optional(),
   });
 
   const QuestionSchema = z.object({
@@ -218,10 +243,16 @@ export function adminTestRoutes({
     // Nullable: a half-written question is a legitimate state to save. `launch`
     // is what refuses to publish one.
     correctAnswer: z.string().trim().max(64).nullable().default(null),
-    imageUrl: z.string().url().max(2000).nullable().default(null),
+    imageUrl: FigureUrlSchema.nullable().default(null),
     solutionText: z.string().max(20000).nullable().default(null),
-    solutionImageUrl: z.string().url().max(2000).nullable().default(null),
+    solutionImageUrl: FigureUrlSchema.nullable().default(null),
     unit: z.string().trim().max(32).nullable().default(null),
+    // Syllabus metadata, for the report a student gets after results. Accepted
+    // here, stored, and deliberately absent from the compiled paper — knowing
+    // a question's chapter while sitting it is a hint, not a label.
+    chapter: z.string().trim().min(1).max(120).nullable().default(null),
+    topic: z.string().trim().min(1).max(200).nullable().default(null),
+    difficulty: z.enum(['easy', 'moderate', 'tough']).nullable().default(null),
     marksCorrect: z.number().min(0).max(100).default(4),
     marksWrong: z.number().min(-100).max(0).default(-1),
   });
@@ -520,6 +551,9 @@ function toQuestionInput(body: {
   solutionText: string | null;
   solutionImageUrl: string | null;
   unit: string | null;
+  chapter: string | null;
+  topic: string | null;
+  difficulty: 'easy' | 'moderate' | 'tough' | null;
   marksCorrect: number;
   marksWrong: number;
 }) {
@@ -545,6 +579,9 @@ function toQuestionInput(body: {
     solutionText: body.solutionText,
     solutionImageUrl: body.solutionImageUrl,
     unit: body.kind === 'integer' ? body.unit : null,
+    chapter: body.chapter,
+    topic: body.topic,
+    difficulty: body.difficulty,
     marksCorrect: body.marksCorrect,
     marksWrong: body.marksWrong,
   };
@@ -589,6 +626,9 @@ function serialiseQuestion(question: {
   solution_text: string | null;
   solution_image_url: string | null;
   unit: string | null;
+  chapter: string | null;
+  topic: string | null;
+  difficulty: string | null;
   marks_correct: string | number;
   marks_wrong: string | number;
   updated_at: Date;
@@ -609,6 +649,9 @@ function serialiseQuestion(question: {
     solutionText: question.solution_text,
     solutionImageUrl: question.solution_image_url,
     unit: question.unit,
+    chapter: question.chapter,
+    topic: question.topic,
+    difficulty: question.difficulty,
     marksCorrect: Number(question.marks_correct),
     marksWrong: Number(question.marks_wrong),
     updatedAt: question.updated_at?.toISOString() ?? null,

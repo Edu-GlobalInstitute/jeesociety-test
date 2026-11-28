@@ -40,6 +40,9 @@ function scq(overrides: Partial<QuestionRow> = {}): QuestionRow {
     solution_text: null,
     solution_image_url: null,
     unit: null,
+    chapter: 'Kinematics',
+    topic: 'Uniform acceleration from rest',
+    difficulty: 'moderate',
     marks_correct: '4',
     marks_wrong: '-1',
     created_at: new Date(),
@@ -249,14 +252,73 @@ describe('compilePaper', () => {
   });
 
   /**
-   * Figures travel inside the body as Markdown, because the exam client renders
-   * bodies and has no separate image field. See `withImage`.
+   * Figures travel as their own field, never inside the body. The client has no
+   * Markdown parser, so a URL appended into prose reached the student as the
+   * literal characters of that URL — which is what this used to assert.
    */
-  it('appends a figure to the body it belongs to', async () => {
+  it('carries a question figure as its own field, not inside the body', async () => {
     const compiled = await compilePaper(test, [
-      scq({ question_ref: 'q1', image_url: '/papers/images/deadbeef' }),
+      scq({ question_ref: 'q1', body: 'A block slides down.', image_url: '/papers/images/deadbeef' }),
     ]);
-    expect(compiled.paper.questions[0]!.body).toContain('![figure](/papers/images/deadbeef)');
+    const question = compiled.paper.questions[0]!;
+    expect(question.imageUrl).toBe('/papers/images/deadbeef');
+    expect(question.body).toBe('A block slides down.');
+    expect(question.body).not.toContain('![figure]');
+    expect(question.body).not.toContain('/papers/images/');
+  });
+
+  it('omits imageUrl entirely when a question has no figure', async () => {
+    const compiled = await compilePaper(test, [scq({ question_ref: 'q1', image_url: null })]);
+    expect(compiled.paper.questions[0]!).not.toHaveProperty('imageUrl');
+  });
+
+  /** A figure-only option is ordinary in physics — the figure must reach it. */
+  it('carries a per-option figure as its own field', async () => {
+    const compiled = await compilePaper(test, [
+      scq({
+        question_ref: 'q1',
+        options: [
+          { key: 'A', body: '', imageUrl: '/papers/images/aaaa1111' },
+          { key: 'B', body: 'four', imageUrl: null },
+        ],
+      }),
+    ]);
+    const question = compiled.paper.questions[0]!;
+    if (question.kind !== 'scq') throw new Error('expected an scq question');
+    expect(question.options[0]).toEqual({ key: 'A', body: '', imageUrl: '/papers/images/aaaa1111' });
+    expect(question.options[1]).toEqual({ key: 'B', body: 'four' });
+  });
+
+  /**
+   * Syllabus metadata is for the report after the paper, never for the paper.
+   *
+   * A student who can see that question 14 is the Gravitation one is guessing
+   * between four options with the chapter already narrowed, which is a
+   * different exam from the one everyone else is sitting. The columns exist
+   * (migration 010) and `compilePaper` builds from an explicit field list that
+   * excludes them; this is what stops a future field being added by habit.
+   */
+  it('never puts the chapter, topic or difficulty into the paper', async () => {
+    const compiled = await compilePaper(test, [
+      scq({
+        question_ref: 'q1',
+        chapter: 'Gravitation',
+        topic: 'Orbital velocity',
+        difficulty: 'tough',
+      }),
+    ]);
+    const blob = JSON.stringify(compiled.paper);
+    expect(blob).not.toContain('Gravitation');
+    expect(blob).not.toContain('Orbital velocity');
+    expect(blob).not.toContain('chapter');
+    expect(blob).not.toContain('topic');
+    // Telling a student mid-paper which question is the tough one changes how
+    // long they spend on it, which the rest of the cohort cannot know.
+    expect(blob).not.toContain('difficulty');
+    expect(blob).not.toContain('tough');
+    for (const field of ['chapter', 'topic', 'difficulty']) {
+      expect(compiled.paper.questions[0]!).not.toHaveProperty(field);
+    }
   });
 
   it('carries the unit of an integer question and omits it otherwise', async () => {

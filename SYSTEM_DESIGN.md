@@ -787,6 +787,42 @@ resize, which is a `resize` listener the page did not have before.
 the card count already, but three cards is also the most a row can hold before
 the pinned mode has to stop being a row.
 
+### D-040: A failed sync retries inside its tick, and only one sync runs at a time
+
+**Decision, 2026-11-24.** A sync that fails retries on a 3 s / 9 s backoff
+(`CLIENT_TIMING.syncRetryBackoffMs`) rather than waiting for the next 90 s tick,
+and the loop refuses to start a sync while one is still in flight.
+**Alternatives considered:** Dropping the sync interval to 60 s, which is what
+prompted this; retrying every failure including 4xx; syncing shortly after each
+change settles, with a floor between requests.
+**Why:** The interval is sized for a dead laptop, where local IndexedDB is gone
+and only the server copy survives. That is the rare failure. The common one in
+an all-India cohort is a connection that drops requests, and against that the
+interval does nothing: each tick lands in the same bad patch and the student
+drifts far past the 90 s the first hard constraint promises — the stale
+indicator at 4 minutes exists because this was already reachable. Retry attacks
+that directly, at a cost paid only by clients that are already failing, whereas
+moving to 60 s would have changed the load profile of the hottest path in the
+system for a 30 s improvement in the rare case. The in-flight guard comes with
+it rather than after it: retries on a slow link are exactly the condition that
+makes overlapping ticks likely, and while concurrent full-state uploads are
+*safe* here — the `revision <` guard makes a reordered one a no-op — they spend
+a struggling connection on requests that cannot help.
+**Why 4xx is excluded:** A refusal on the merits — a closed window, a rejected
+body, an expired session — is not transient, and retrying it spends requests to
+be told the same thing. 408 is treated as retryable despite its class: a request
+timeout is a transport failure wearing a client-error status.
+**Cost accepted:** A failing client now sends up to 3 requests per tick instead
+of 1. The schedule sums to 12 s against a 90 s interval, so a retry sequence can
+never still be running when the next tick fires; a test pins that ratio. Note
+that rate limiting is currently disabled globally
+(`middleware/rateLimit.ts`), so nothing independent caps a client that
+retries — the bound is the schedule itself, which is why it is fixed and short
+rather than open-ended.
+**Revisit if:** The sync interval changes, in which case the schedule's headroom
+against it must be re-checked; or rate limiting is turned back on for the event,
+in which case `/attempt/sync`'s 2/min limit must be raised to admit the retries.
+
 ## 3. File map
 
 | Path | Responsibility | Notes |
@@ -833,7 +869,7 @@ the pinned mode has to stop being a row.
 | `apps/exam/src/App.tsx` | Session state machine: waiting → lobby → exam → submitted | Handles the start instant: key, decrypt, render. |
 | `apps/exam/src/lib/idb.ts` | IndexedDB layer | The student's protection against a refresh. Raw IndexedDB, small enough to read in full. |
 | `apps/exam/src/lib/store.ts` | Answer state; the only place `revision` advances | Debounced 300 ms. Persists `revision` so a reload's first sync is not ignored. |
-| `apps/exam/src/lib/sync.ts` | Sync decisions, submit backoff, jitter | Skips when `revision` has not moved; a stale response is success. |
+| `apps/exam/src/lib/sync.ts` | Sync decisions, retry, submit backoff, jitter | Skips when `revision` has not moved; a stale response is success; a failed sync retries inside its tick and never overlaps one already in flight (D-040). |
 | `apps/exam/src/lib/clock.ts` | Server-offset clock | Three samples, fastest round trip wins. Nothing reads `Date.now()` directly. |
 | `apps/exam/src/lib/paper.ts` | Download, cache, decrypt | Re-downloads once if the cached blob fails to decrypt. |
 | `apps/exam/src/screens/ComingSoon.tsx` | What a paid student sees before the test opens | Shown while `examOpen` is false. Reassures first, then says when to come back (D-037). |
@@ -872,16 +908,26 @@ the pinned mode has to stop being a row.
    successful sync, the request is **skipped entirely** — this drops 30-40% of
    traffic from students who are reading or working on paper.
 3. Otherwise the client POSTs `/attempt/sync` with full state: every answer,
-   every telemetry counter, and the current revision.
-4. The API validates with the shared zod schema, confirms the attempt belongs to
+   every telemetry counter, and the current revision. A sync is never started
+   while one is still in flight, so a request that outlives its tick on a slow
+   connection cannot stack concurrent uploads behind it.
+4. If that request fails for a reason another attempt could fix — a network
+   error, a 5xx, a 408 — the client retries on a 3 s / 9 s backoff without
+   waiting for the next tick (D-040). A 4xx is not retried: the server has
+   declined on the merits and will decline again. Each retry re-reads the
+   snapshot, so it carries any answer given while the previous attempt was
+   failing.
+5. The API validates with the shared zod schema, confirms the attempt belongs to
    this user, and rejects the request if `now > tests.ends_at`.
-5. One guarded UPDATE: `SET answers = $1, ... WHERE id = $5 AND revision < $3
+6. One guarded UPDATE: `SET answers = $1, ... WHERE id = $5 AND revision < $3
    AND submitted_at IS NULL`. Zero rows matched means the request was stale or
    the attempt is already finalised.
-6. A `sync_snapshots` row records **lengths only**, `ON CONFLICT DO NOTHING`.
-7. The response is always 200: `{ ok, revision, stale, serverTime }`.
+7. A `sync_snapshots` row records **lengths only**, `ON CONFLICT DO NOTHING`.
+8. The response is always 200: `{ ok, revision, stale, serverTime }`.
 
-Worst case loss: 90 seconds, bounded by step 2's interval.
+Worst case loss: 90 seconds, bounded by step 2's interval. The retry in step 4
+does not change that bound — it is what keeps a student near it on a connection
+that is dropping requests, instead of drifting to several minutes.
 
 ### Submit and auto-submit
 

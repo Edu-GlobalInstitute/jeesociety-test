@@ -41,9 +41,15 @@ export function Submitted({ receipt, answered, total }: SubmittedProps) {
   return (
     <main className="page">
       <h1 className="page__title">Your test is submitted</h1>
+      {/* No date, and deliberately none. This used to promise "published
+          tomorrow, and final ranks within six days" — a schedule nothing in the
+          system enforces. Results become visible when an admin launches them
+          (tests.results_released_at), so a student told a date here would be
+          holding a promise the portal cannot keep. */}
       <p className="page__lede">
-        You answered {answered} of {total} questions. Objective results are published tomorrow,
-        and final ranks within six days.
+        You answered {answered} of {total} questions. Results are published for everyone
+        at the same time, once every paper has been marked — we will email you and post on
+        the WhatsApp channel when they are out.
       </p>
       <section className="panel">
         <h2 className="panel__title">Your receipt</h2>

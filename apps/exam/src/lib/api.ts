@@ -83,6 +83,18 @@ export async function submitAttempt(payload: SubmitRequest) {
   );
 }
 
+/**
+ * The student's own name, for the candidate card on the exam screen.
+ *
+ * Nothing depends on it: the card falls back to "Candidate" if this fails, and
+ * it is never awaited on the path that opens the paper. A name on the screen
+ * is worth one cheap request; it is not worth a second of the start instant.
+ */
+export async function fetchProfile(): Promise<{ name: string | null }> {
+  const body = (await call('/profile')) as { name?: string | null };
+  return { name: body.name ?? null };
+}
+
 /** Last synced state, for a student who had to move to another machine. */
 export async function fetchState() {
   return (await call('/attempt/state')) as {

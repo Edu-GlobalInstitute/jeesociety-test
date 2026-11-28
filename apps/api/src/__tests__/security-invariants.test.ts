@@ -145,6 +145,38 @@ describe('results', () => {
     expect(source).toMatch(/results_released_at/);
     expect(source).toMatch(/released/);
   });
+
+  /**
+   * No student is told where they came.
+   *
+   * `attempts.rank` and `attempts.percentile` are computed at release and are
+   * read by the admin screens alone. This is a product decision rather than a
+   * security one, but it fails the same way a leaked answer key does — quietly,
+   * in a payload nobody re-reads — so it is guarded the same way.
+   *
+   * Comments are stripped first: results.ts explains at the top why it does not
+   * touch these columns, and a test that cannot tell an explanation from a
+   * field would force that explanation to be deleted.
+   */
+  it('never sends a rank or a percentile to a student', async () => {
+    const offenders: string[] = [];
+
+    for (const file of await routeFiles()) {
+      // Admin routes may: ordering the cohort is what the results screen is.
+      if (file.name.startsWith('admin')) continue;
+
+      if (/\brank\b|percentile|cohort_size|cohortSize|REWARD_BANDS/.test(
+        withoutComments(file.source),
+      )) {
+        offenders.push(file.name);
+      }
+    }
+
+    expect(
+      offenders,
+      'a student-facing route returns standing; rank and percentile are admin-only',
+    ).toEqual([]);
+  });
 });
 
 describe('secrets', () => {
