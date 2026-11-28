@@ -223,7 +223,7 @@ export default function Register() {
       <div className="reg__card">
         {/* Three phases of one card, and the words above the panel have to
             match the one below it. A student who has sat the paper being told
-            "Last step" and "starts 29 November" is being addressed as though
+            "Last step" and "starts 6 December" is being addressed as though
             the morning had not happened. */}
         <p className="reg__step">
           {paperIsBehindThem

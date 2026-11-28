@@ -104,7 +104,7 @@ export const REWARD_BANDS = [
  * site and the server agree regardless of where either is run. This must match
  * `tests.starts_at` in the database for the test being sold.
  */
-export const TEST_STARTS_AT = '2026-11-29T09:00:00+05:30';
+export const TEST_STARTS_AT = '2026-12-06T09:00:00+05:30';
 
 /**
  * The WhatsApp community every registered student is invited to.
@@ -116,7 +116,7 @@ export const TEST_STARTS_AT = '2026-11-29T09:00:00+05:30';
  * Only shown to students who have paid. It is not on the landing page or in
  * the signup flow: an open community link in front of unpaid traffic collects
  * people who never register, and the point of this group is the cohort sitting
- * the paper on 29 November.
+ * the paper on 6 December.
  *
  * This is a WhatsApp CHANNEL (`whatsapp.com/channel/<id>`), not a group
  * invite. The difference matters for what we promise students: a channel is

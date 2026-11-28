@@ -69,7 +69,7 @@ export function clientKey(req: Request): string {
  * The limiter itself is kept whole below, and every call site still passes its
  * windows and messages, so this is one line to reverse -- set this to false and
  * the configured limits take effect again exactly as before. That matters for
- * 29 November: /attempt/sync has a 2/min limit whose job is to stop a looping
+ * 6 December: /attempt/sync has a 2/min limit whose job is to stop a looping
  * exam client from hammering the API during the paper, which is a different
  * problem from sign-in throttling and worth reconsidering before the event.
  *

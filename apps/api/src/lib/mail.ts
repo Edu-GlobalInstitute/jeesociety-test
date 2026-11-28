@@ -5,7 +5,7 @@ import type { Logger } from 'pino';
  *
  * No SDK. The whole surface we use is one POST with a JSON body, and a
  * dependency that wraps that is a dependency to audit, update and explain
- * before 29 November. `fetch` is in Node 20.
+ * before 6 December. `fetch` is in Node 20.
  *
  * One rule runs through this file: a mail failure must never fail the request
  * that triggered it. Every function here resolves, logs, and returns whether

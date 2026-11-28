@@ -158,7 +158,7 @@ describe('POST /attempt/sync', () => {
    * must still advance monotonically to the last one accepted, which is what
    * guarantees a student's answers are never rolled back by a retry storm.
    *
-   * If the limiter is switched back on before 29 November, this expectation
+   * If the limiter is switched back on before 6 December, this expectation
    * flips back to 429 / revision 2.
    */
   it('serves a looping client and keeps its revisions in order', async () => {
