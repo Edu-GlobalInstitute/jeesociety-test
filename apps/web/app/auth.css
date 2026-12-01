@@ -214,3 +214,57 @@
 .auth__step--now b { background: var(--accent); color: var(--cream); }
 .auth__step--now { color: var(--ink); font-weight: 600; }
 .auth__steps span[aria-hidden] { color: var(--rule-strong); }
+
+/*
+ * Status messages on the auth pages.
+ *
+ * These were previously defined only in admin/admin.css, which the sign-in and
+ * two-factor pages do not import -- so `.msg--bad` rendered as an unstyled
+ * paragraph. An admin whose authenticator code was refused could get no visible
+ * feedback at all: the button finished working and the page looked unchanged,
+ * which reads as a dead form rather than a rejected code. Defining them here
+ * makes the auth pages self-sufficient; the admin copies stay where they are so
+ * neither stylesheet depends on the other's load order.
+ */
+.auth .msg {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: 10px;
+  font-size: 0.92rem;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.auth .msg--ok   { background: #e6f4ec; border-color: #bfe3cf; color: #0b5c3b; }
+.auth .msg--bad  { background: #fdecea; border-color: #f5c9c5; color: #8c1d18; }
+.auth .msg--warn { background: #fdf2e2; border-color: #f3dcb6; color: #7a4800; }
+
+/* The six-digit field: wide spacing so a mistyped digit is easy to spot. */
+.auth__otp {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1.5rem;
+  letter-spacing: 0.4em;
+  text-align: center;
+}
+
+.auth__otp--backup {
+  font-size: 1.1rem;
+  letter-spacing: 0.18em;
+}
+
+/*
+ * Also previously admin-only. The two-factor screen is shared between the
+ * admin portal and students, and it imports this stylesheet alone -- so the
+ * eyebrow above the heading had no styling there at all. The admin copy stays
+ * in admin.css; duplicating six declarations is cheaper than making one
+ * stylesheet depend on the other being loaded first.
+ */
+.auth .auth__eyebrow {
+  margin: 0 0 10px;
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}

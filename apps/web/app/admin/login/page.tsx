@@ -132,10 +132,27 @@ export default function AdminLoginPage() {
       window.location.href = standing.allowed ? adminDestination() : '/admin/security';
     } catch (caught) {
       setBusy(false);
+      const status = caught instanceof ApiError ? caught.status : 0;
+
+      /*
+       * 429 needs its own sentence. The limiter in front of /auth keys on the
+       * client address, and a coaching centre or hostel behind one NAT shares
+       * that bucket -- so an admin can be refused on a first attempt because
+       * of traffic that is not theirs. Reporting it as a rejected password
+       * sends them to change a password that was never wrong.
+       */
+      if (status === 429) {
+        setError(
+          'Too many sign-in attempts from this network. Wait a minute and try again '
+          + '— this counts everyone on your connection, not just you.',
+        );
+        return;
+      }
+
       setError(
-        caught instanceof ApiError && caught.status === 401 && credentialsAccepted
+        status === 401 && credentialsAccepted
           ? 'Your password was accepted, but the browser did not keep the sign-in session. Please retry. If it continues, contact the site owner.'
-          : caught instanceof ApiError && caught.status === 401
+          : status === 401
             ? 'The email or password was not accepted. Check both and try again.'
           : caught instanceof Error
             ? caught.message

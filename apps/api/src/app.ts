@@ -178,6 +178,32 @@ export function createApp({ env, pool, log, auth }: AppDeps): BuiltApp {
     }
   });
 
+  /*
+   * The auth limiter, mounted BEFORE Better Auth's handler.
+   *
+   * Order is the whole point. This used to sit below the auth handler mount,
+   * and Express runs middleware in mount order -- so the handler answered the
+   * request and returned, and this limiter never ran for a single auth call.
+   * With Better Auth's own limiter also switched off (see auth.ts), sign-in and
+   * two-factor verification had no brute-force protection at all: an attacker
+   * could grind the six-digit TOTP space, and nothing in the logs would show it
+   * as anything but ordinary traffic.
+   *
+   * Keyed on clientKey, not req.ip: with a proxy in front, a wrong hop count
+   * makes req.ip the proxy's own address and puts every user in one bucket --
+   * which is how a correct password once answered "Too many requests" to
+   * someone on their first attempt.
+   */
+  app.use(
+    '/auth',
+    createRateLimiter({
+      windowMs: 60_000,
+      max: LIMITS.authPerMinute,
+      key: clientKey,
+      message: 'Too many sign-in attempts from this network. Wait a minute and try again.',
+    }),
+  );
+
   // Better Auth owns /auth/*. Express 5 requires a named wildcard.
   app.all('/auth/*splat', toNodeHandler(authInstance));
 
@@ -188,18 +214,6 @@ export function createApp({ env, pool, log, auth }: AppDeps): BuiltApp {
   // 256 KB ceiling. Full state for 75 answers is ~10 KB on the wire; without
   // this limit one client can hand the process an arbitrary amount of memory.
   app.use(express.json({ limit: LIMITS.jsonBodyLimit }));
-
-  app.use(
-    '/auth',
-    createRateLimiter({
-      windowMs: 60_000,
-      max: LIMITS.authPerMinute,
-      // Not req.ip: with a proxy in front, a wrong hop count makes that the
-      // proxy's address and puts every user in one bucket. See clientKey.
-      key: clientKey,
-      message: 'Too many sign-in attempts from this network. Wait a minute and try again.',
-    }),
-  );
 
   // Public, unauthenticated, cacheable: the encrypted paper and the question
   // figures. Mounted before the authenticated routers because none of it needs
