@@ -105,8 +105,49 @@ export function createAuth(env: Env, pool: Pool, log?: import('pino').Logger) {
     },
     advanced: {
       useSecureCookies: env.NODE_ENV === 'production',
+      /*
+       * SameSite=Lax, not None.
+       *
+       * This is the fix for "that code was not accepted" on a correct
+       * authenticator code, and for admin sign-in failing at the second step.
+       *
+       * These attributes were written when the site and the API were on
+       * different origins, where SameSite=None is the only value a browser
+       * will send cross-site. That architecture is gone: everything now goes
+       * through functions/api/[[path]].js, so the browser only ever talks to
+       * test.jeesociety.in and every auth request is same-site. The attribute
+       * was never updated, and None is strictly worse here for two reasons.
+       *
+       * First, correctness. A cookie set with SameSite=None MUST also be
+       * Secure or the browser rejects it outright -- and Chrome, Firefox and
+       * Safari have each tightened what they accept beyond that. Safari's ITP
+       * treats a None cookie as cross-site tracking even when the request is
+       * first-party, and will not store it in some configurations. The
+       * ten-minute `two_factor` challenge cookie is the one that pays for
+       * this: Better Auth deletes the session at password sign-in and holds
+       * the half-finished login ENTIRELY in that cookie. If the browser
+       * declines to store it, the code screen loads, the admin types a correct
+       * code, and the verify request arrives with no challenge at all --
+       * answered 401 "invalid two factor cookie", which the old page reported
+       * as a bad code. Nothing about that is visible to the admin: the
+       * password worked, the authenticator is right, and the screen blames the
+       * six digits.
+       *
+       * Second, safety. None means "send this cookie on every cross-site
+       * request", which is exactly what CSRF needs. Lax is the correct value
+       * for a same-origin deployment and removes that exposure for free.
+       *
+       * Development stays Lax too -- the dev server and API are both on
+       * localhost, which is same-site, so there was never a reason for them to
+       * differ. One value in both places means the cookie behaviour a
+       * developer sees is the behaviour production gets.
+       *
+       * If the site is ever moved OFF the same-origin proxy, this has to go
+       * back to None -- and the proxy exists precisely so that it does not
+       * have to. See functions/api/[[path]].js.
+       */
       defaultCookieAttributes: {
-        sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
+        sameSite: 'lax',
         secure: env.NODE_ENV === 'production',
       },
       ipAddress: {
