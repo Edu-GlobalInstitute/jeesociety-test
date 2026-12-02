@@ -14,7 +14,7 @@ Three screens, behind a row in the `admins` table.
 
 ### 1. Run the migration
 
-`006_admin_portal.sql` adds the admin portal tables and columns. `007_admin_2fa.sql` adds the authenticator schema. Apply all pending migrations from the repository root:
+`006_admin_portal.sql` adds the admin portal tables and columns. `012_drop_admin_2fa.sql` removes two-factor authentication again — admin sign-in is email and password only. Apply all pending migrations from the repository root:
 
 ```powershell
 cd "D:/Orvinex Software Solution/testseries"
@@ -213,9 +213,10 @@ evidence of anything.
 A 401 from the admin sign-in form is Better Auth answering
 `INVALID_EMAIL_OR_PASSWORD` on `/auth/sign-in/email`. It means exactly one
 thing: **the email and password pair does not match a credential account**. It
-is not a CORS problem, not a missing migration, and not the 2FA gate — 2FA
-refusals are 403 with code `mfa_required`, and a missing session on an admin
-route is a 401 from `requireAdmin` on `/admin/*`, not from `/auth/*`.
+is not a CORS problem and not a missing migration. There is no second factor
+any more, so it is not that either: a missing session on an admin route is a
+401 from `requireAdmin` on `/admin/*`, not from `/auth/*`, and an account that
+is not the configured admin gets a 403 `not_admin`.
 
 Better Auth deliberately returns the same message whether the account is absent
 or the password is wrong, so the response cannot tell you which. Find out with

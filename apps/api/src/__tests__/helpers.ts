@@ -64,10 +64,12 @@ export async function signUp(api: TestApi, email?: string): Promise<Student> {
 }
 
 /**
- * Grants the admin row. `mfa_grace_until` is left to its column default of
- * now() + 7 days, so a freshly granted admin is inside the 2FA grace period and
- * requireAdmin lets them through — the same as a row created by hand in the
- * Neon console, which is how the first admin is always made.
+ * Grants the admin row -- the same thing a row created by hand in the Neon
+ * console does, which is how the first admin is always made.
+ *
+ * Note that this is necessary but not sufficient: requireAdmin also checks the
+ * account's address against ADMIN_EMAIL, so a test that grants this row to a
+ * student on some other address still gets a 403.
  */
 export async function makeAdmin(api: TestApi, student: Student): Promise<void> {
   await api.db.pool.query(`INSERT INTO admins (user_id) VALUES ($1)`, [student.userId]);

@@ -150,24 +150,28 @@ export async function liveStats(testId: number, db?: Queryable): Promise<LiveSta
 /* Admin security                                                             */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Two-factor fields are gone from this row.
+ *
+ * They were `require_2fa`, `grace_expired`, `two_factor_enabled` and
+ * `mfa_grace_until`. Removing them from the type rather than leaving them
+ * hard-coded is deliberate: a caller that still branches on "is 2FA set up"
+ * must now fail to compile instead of silently reading a field that always
+ * says the same thing. The columns remain in the database (see
+ * 008_drop_admin_2fa.sql for why) and nothing reads them.
+ */
 export interface AdminStandingRow {
   is_admin: boolean;
-  require_2fa: boolean;
-  /** True once the grace period for setting up 2FA has passed. */
-  grace_expired: boolean;
-  /** From "user"."twoFactorEnabled": whether a second factor is set up. */
-  two_factor_enabled: boolean;
   granted_by: string | null;
   granted_at: Date | null;
-  mfa_grace_until: Date | null;
 }
 
 /**
  * Everything requireAdmin needs, in one query.
  *
  * One round trip rather than three, because this runs on every single admin
- * request — and because reading the admin row and the 2FA flag separately
- * leaves a window in which they disagree.
+ * request. It is one query rather than several because this is the hottest
+ * read in the admin portal.
  *
  * `isAdmin` above is kept: the review and event-console routes only ever asked
  * the yes-or-no question, and widening it would make every caller carry fields
@@ -187,14 +191,8 @@ export async function adminStanding(
   const row = await one<AdminStandingRow>(
     `SELECT
        true AS is_admin,
-       a.require_2fa,
-       -- NULL grace reads as expired: a row with no grace period is one that
-       -- was never granted one, and the safe reading of that is "no grace".
-       (a.mfa_grace_until IS NULL OR a.mfa_grace_until <= now()) AS grace_expired,
-       COALESCE(u."twoFactorEnabled", false) AS two_factor_enabled,
        a.granted_by,
-       a.created_at AS granted_at,
-       a.mfa_grace_until
+       a.created_at AS granted_at
      FROM admins a
      JOIN "user" u ON u."id" = a.user_id
      WHERE a.user_id = $1
@@ -206,12 +204,8 @@ export async function adminStanding(
   return (
     row ?? {
       is_admin: false,
-      require_2fa: true,
-      grace_expired: true,
-      two_factor_enabled: false,
       granted_by: null,
       granted_at: null,
-      mfa_grace_until: null,
     }
   );
 }
@@ -294,17 +288,12 @@ export function listAdminAccounts(
     name: string | null;
     email: string;
     note: string | null;
-    require_2fa: boolean;
-    two_factor_enabled: boolean;
-    mfa_grace_until: Date | null;
     granted_by_email: string | null;
     created_at: Date;
   }[]
 > {
   return rows(
-    `SELECT a.user_id, u."name", u."email", a.note, a.require_2fa,
-            COALESCE(u."twoFactorEnabled", false) AS two_factor_enabled,
-            a.mfa_grace_until,
+    `SELECT a.user_id, u."name", u."email", a.note,
             g."email" AS granted_by_email,
             a.created_at
        FROM admins a
@@ -344,13 +333,14 @@ export async function grantAdmin(
 }
 
 /**
- * Removes admin access, unless doing so would leave nobody who can get in.
+ * Removes admin access, unless doing so would leave nobody.
  *
- * "Nobody who can get in" means no remaining admin with a second factor
- * actually set up — not merely no remaining admin row. An admin whose grace
- * period has expired without setting up an authenticator is refused by
- * requireAdmin, so counting them as a survivor would be counting someone who
- * is already locked out.
+ * The survivor condition used to require a remaining admin with a second
+ * factor actually set up. With two-factor removed, no account has that flag
+ * any more, so the EXISTS could never be satisfied and EVERY revoke would
+ * silently fail -- the route reads zero deleted rows and reports "that is the
+ * only admin account", which is a confusing way to say "this no longer works".
+ * It now counts any other admin row.
  *
  * The guard is a condition on the DELETE rather than a check before it, so two
  * admins revoking each other at the same instant cannot both pass a
@@ -362,9 +352,7 @@ export async function revokeAdmin(userId: string, db?: Queryable): Promise<boole
       WHERE user_id = $1
         AND EXISTS (
           SELECT 1 FROM admins a
-          JOIN "user" u ON u."id" = a.user_id
           WHERE a.user_id <> $1
-            AND COALESCE(u."twoFactorEnabled", false)
         )
       RETURNING user_id`,
     [userId],

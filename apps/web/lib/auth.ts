@@ -22,8 +22,15 @@ export function signUp(input: SignUpInput) {
   });
 }
 
+/**
+ * Email and password. A successful call creates the session outright -- there
+ * is no second step. The response used to be checked for `twoFactorRedirect`,
+ * which Better Auth returned instead of a session when the account had TOTP
+ * enabled; the two-factor plugin has been removed, so that field can no longer
+ * appear and nothing branches on it.
+ */
 export function signIn(email: string, password: string) {
-  return api<{ twoFactorRedirect?: boolean }>('/auth/sign-in/email', {
+  return api<{ redirect?: boolean }>('/auth/sign-in/email', {
     method: 'POST',
     body: JSON.stringify({ email, password }),
   });

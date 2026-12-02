@@ -1,6 +1,5 @@
 import { betterAuth } from 'better-auth';
 import { fromNodeHeaders } from 'better-auth/node';
-import { twoFactor } from 'better-auth/plugins';
 import type { IncomingHttpHeaders } from 'node:http';
 import type { Pool } from '@jee/db';
 import type { Env } from './env.js';
@@ -200,40 +199,32 @@ export function createAuth(env: Env, pool: Pool, log?: import('pino').Logger) {
       window: 60,
       max: 60,
     },
-    /**
-     * Two-factor authentication, for admins.
+    /*
+     * No plugins, and in particular no two-factor.
      *
-     * Enabled for the whole instance because the plugin has to own the sign-in
-     * path to work: when a user with 2FA signs in, it deletes the session it
-     * would have created and returns `{ twoFactorRedirect: true }` with a
-     * ten-minute cookie instead. No session exists until the code is verified,
-     * which is what makes a stolen admin password insufficient rather than
-     * merely inconvenient.
+     * Admin sign-in is email and password, nothing else. TOTP was
+     * removed deliberately: the second factor locked admins out of their
+     * own portal far more often than it turned an attacker away, and the
+     * failure mode was invisible -- Better Auth deletes the session at
+     * password sign-in and keeps the half-finished login in a ten-minute
+     * cookie, so anything that lost that cookie refused a correct code
+     * with no trace in any log.
      *
-     * Students are unaffected. Nothing turns 2FA on for an account except that
-     * account calling /auth/two-factor/enable with its own password, and the
-     * portal only offers it to admins. A student who wants it may have it.
+     * What stands in its place: `admins` is read on EVERY request (see
+     * middleware/session.ts), the account must also match ADMIN_EMAIL, the
+     * limiter in front of /auth throttles password guessing, and every
+     * attempt is written to admin_access_log including the refusals.
      *
-     * TOTP only -- no email OTP. `otpOptions.sendOTP` is deliberately not
-     * configured: this deployment has no email sending at all, so an OTP route
-     * would be a code path that silently never delivers. The authenticator app
-     * needs no infrastructure and keeps working if email ever breaks.
+     * Turning 2FA back on means re-adding the plugin here AND restoring
+     * the grace-period check in requireAdmin and the survivor condition in
+     * revokeAdmin; the database columns are deliberately left in place so
+     * that is a code change, not a migration. See 012_drop_admin_2fa.sql.
+     *
+     * The key is omitted rather than set to []. An empty array is not the
+     * same thing to Better Auth's types: it widens the inferred session
+     * user to {} and resolveSession below then fails to compile on
+     * session.user.id. Leaving it out keeps the default inference.
      */
-    plugins: [
-      twoFactor({
-        // What the authenticator app shows beside the six digits.
-        issuer: 'JEEsociety Admin',
-        backupCodeOptions: {
-          // Ten codes, shown once. Enough that losing a phone is recoverable
-          // without them becoming a password list someone leaves in a drawer.
-          amount: 10,
-          length: 10,
-        },
-        // The code must be verified before the flag is set, so an admin cannot
-        // lock themselves out by enabling 2FA against a mistyped secret.
-        skipVerificationOnEnable: false,
-      }),
-    ],
   });
 }
 

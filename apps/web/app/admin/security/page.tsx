@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../../lib/api';
-import { TwoFactorSetup } from './TwoFactorSetup';
 
 /**
  * Admin security: who holds admin access, whether each has a second factor, and
@@ -16,11 +15,7 @@ import { TwoFactorSetup } from './TwoFactorSetup';
 
 interface Standing {
   isAdmin: boolean;
-  twoFactorEnabled: boolean;
-  require2fa: boolean;
-  graceExpired: boolean;
   allowed: boolean;
-  mustSetUpBy: string | null;
 }
 
 interface AdminAccount {
@@ -28,9 +23,6 @@ interface AdminAccount {
   name: string | null;
   email: string;
   note: string | null;
-  require2fa: boolean;
-  twoFactorEnabled: boolean;
-  graceUntil: string | null;
   grantedBy: string | null;
   grantedAt: string;
   isYou: boolean;
@@ -134,13 +126,6 @@ export default function SecurityPage() {
       {error ? <p className="msg msg--bad">{error}</p> : null}
       {message ? <p className="msg msg--ok">{message}</p> : null}
 
-      <TwoFactorSetup
-        enabled={standing.twoFactorEnabled}
-        graceExpired={standing.graceExpired}
-        mustSetUpBy={standing.mustSetUpBy}
-        onChanged={load}
-      />
-
       {standing.allowed ? (
         <>
           <section className="card" style={{ marginBottom: 16 }}>
@@ -150,7 +135,6 @@ export default function SecurityPage() {
                 <thead>
                   <tr>
                     <th>Account</th>
-                    <th>Second factor</th>
                     <th>Granted</th>
                     <th>By</th>
                     <th />
@@ -170,17 +154,6 @@ export default function SecurityPage() {
                           {account.email}
                           {account.note ? ` · ${account.note}` : ''}
                         </div>
-                      </td>
-                      <td className="nowrap">
-                        {account.twoFactorEnabled ? (
-                          <span className="chip chip--paid">on</span>
-                        ) : account.graceUntil && new Date(account.graceUntil) > new Date() ? (
-                          <span className="chip chip--warn">
-                            due {new Date(account.graceUntil).toLocaleDateString('en-IN')}
-                          </span>
-                        ) : (
-                          <span className="chip chip--bad">locked out</span>
-                        )}
                       </td>
                       <td className="nowrap muted-cell">
                         {new Date(account.grantedAt).toLocaleDateString('en-IN')}
@@ -204,11 +177,10 @@ export default function SecurityPage() {
             </div>
             <p className="ap__sub" style={{ marginTop: 10 }}>
               To add an admin, the person must sign up on the site first, then grant it by
-              email. You need your own second factor set up before you can grant access to
-              anyone else.
+              email.
             </p>
             <GrantAdmin
-              disabled={!standing.twoFactorEnabled}
+              disabled={false}
               onGranted={(email) => {
                 setMessage(`${email} now has admin access.`);
                 load();

@@ -48,15 +48,8 @@ export default function Login() {
     setError(null);
     let credentialsAccepted = false;
     try {
-      const result = await signIn(email, password);
+      await signIn(email, password);
       credentialsAccepted = true;
-      if (result.twoFactorRedirect) {
-        const next = requestedDestination();
-        window.location.href = next
-          ? `/two-factor?next=${encodeURIComponent(next)}`
-          : '/two-factor';
-        return;
-      }
       const profile = await getProfile();
       if (!profile) {
         setBusy(false);

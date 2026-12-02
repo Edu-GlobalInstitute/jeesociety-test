@@ -7,20 +7,20 @@ import { forbidden, notFound } from '../middleware/errors.js';
 import type { Logger } from '../logger.js';
 
 /**
- * The admin security screen, and the one endpoint that must NOT sit behind
- * requireAdmin.
+ * The admin security screen: who holds admin access, and the log of attempts.
  *
  * `GET /admin-security/standing` is mounted on requireUser rather than
- * requireAdmin on purpose, and it is the whole reason this is a separate file.
- * An admin who has not yet set up 2FA is refused by requireAdmin once their
- * grace period expires — so if the endpoint that tells them *why* were behind
- * the same gate, they would get a 403 with no way to learn what to do about
- * it. This answers "you are an admin, your grace period ended, set up an
- * authenticator" to an account that requireAdmin is currently turning away.
+ * requireAdmin, and that is the reason this is a separate file. It answers
+ * "are you an admin" to an account that may not be one, so the portal can
+ * route a signed-in user without first being refused by the gate it is trying
+ * to decide about.
  *
- * It returns no secret. Whether 2FA is on is not sensitive to the person it is
- * about; the TOTP secret and the backup codes are, and those are Better Auth's
- * to issue over /auth/two-factor/* — never this file's.
+ * It returns no secret: whether an account holds admin access is not sensitive
+ * to the person it is about.
+ *
+ * Two-factor authentication was removed; sign-in is email and password. What
+ * still protects these routes is that `admins` is read on every request, the
+ * account must match ADMIN_EMAIL, and every attempt is logged.
  */
 export function adminSecurityRoutes({
   pool,
@@ -45,21 +45,18 @@ export function adminSecurityRoutes({
     const me = currentUser(req);
     const standing = await admin.adminStanding(me.id, adminEmail, pool);
 
+    /*
+     * `allowed` is now the same question as `isAdmin`.
+     *
+     * It is kept as a separate field rather than removed because the portal
+     * routes on it in several places, and collapsing the two would mean
+     * touching every one of those call sites to say the same thing. It stops
+     * being redundant the moment any further condition on admin access is
+     * added.
+     */
     res.json({
       isAdmin: standing.is_admin,
-      twoFactorEnabled: standing.two_factor_enabled,
-      require2fa: standing.require_2fa,
-      graceExpired: standing.grace_expired,
-      // The portal shows this as a countdown, so it is the thing to send
-      // rather than a boolean the admin cannot plan around.
-      mustSetUpBy:
-        standing.is_admin && standing.require_2fa && !standing.two_factor_enabled
-          ? standing.mfa_grace_until?.toISOString() ?? null
-          : null,
-      // True when the admin can use the portal right now.
-      allowed:
-        standing.is_admin
-        && (!standing.require_2fa || standing.two_factor_enabled || !standing.grace_expired),
+      allowed: standing.is_admin,
     });
   });
 
@@ -81,12 +78,6 @@ export function adminSecurityRoutes({
     if (!standing.is_admin) {
       throw forbidden('not_admin', 'Admin access is required.');
     }
-    if (standing.require_2fa && !standing.two_factor_enabled && standing.grace_expired) {
-      throw forbidden(
-        'mfa_required',
-        'Two-factor authentication is required for admin access.',
-      );
-    }
   }
 
   /** Who holds admin access, and whether each has a second factor. */
@@ -101,9 +92,6 @@ export function adminSecurityRoutes({
         name: row.name,
         email: row.email,
         note: row.note,
-        require2fa: row.require_2fa,
-        twoFactorEnabled: row.two_factor_enabled,
-        graceUntil: row.mfa_grace_until?.toISOString() ?? null,
         grantedBy: row.granted_by_email,
         grantedAt: row.created_at.toISOString(),
         isYou: row.user_id === me.id,
@@ -151,13 +139,13 @@ export function adminSecurityRoutes({
   /**
    * POST /admin-security/grant — adds an admin.
    *
-   * Requires the granting admin to hold a second factor themselves, not merely
-   * to be inside a grace period: granting admin access is the one action that
-   * creates more of the privilege being protected, so it is the last thing that
-   * should be reachable with a password alone.
+   * Granting admin access is the one action that creates more of the privilege
+   * being protected, so it is held to the same bar as every other admin-only
+   * route here and no lower: the caller must themselves be the configured
+   * admin, checked against the database on this request.
    *
-   * The new admin gets a fresh grace period of their own, because they have to
-   * be able to sign in before they can set up an authenticator.
+   * The grant is written to admin_audit, which is how a grant nobody remembers
+   * making is found afterwards.
    */
   const GrantSchema = z.object({
     email: z.string().email(),
@@ -166,14 +154,7 @@ export function adminSecurityRoutes({
 
   router.post('/grant', async (req, res) => {
     const me = currentUser(req);
-    const standing = await admin.adminStanding(me.id, adminEmail, pool);
-    if (!standing.is_admin) throw forbidden('not_admin', 'Admin access is required.');
-    if (!standing.two_factor_enabled) {
-      throw forbidden(
-        'mfa_required',
-        'Set up two-factor authentication on your own account before granting admin access to anyone else.',
-      );
-    }
+    await assertFullAdmin(me.id);
 
     const body = GrantSchema.parse(req.body);
     const granted = await admin.grantAdmin(
@@ -228,7 +209,7 @@ export function adminSecurityRoutes({
     if (!removed) {
       throw forbidden(
         'last_admin',
-        'That is the only admin account with two-factor set up. Removing it would lock everyone out.',
+        'That is the only admin account. Removing it would lock everyone out.',
       );
     }
 

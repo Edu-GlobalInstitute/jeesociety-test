@@ -116,12 +116,8 @@ export default function AdminLoginPage() {
         return;
       }
 
-      const result = await signIn(email.trim(), password);
+      await signIn(email.trim(), password);
       credentialsAccepted = true;
-      if (result.twoFactorRedirect) {
-        window.location.href = `/two-factor?next=${encodeURIComponent(adminDestination())}`;
-        return;
-      }
       const standing = await api<Standing>('/admin-security/standing');
       if (!standing.isAdmin) {
         await signOut();
