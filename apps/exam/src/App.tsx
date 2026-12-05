@@ -22,12 +22,18 @@ import { SubmitPending, Submitted, Submitting } from './screens/Submitting.js';
 /**
  * The state machine for a student's session.
  *
- *   loading → locked → waiting → lobby → starting → exam → submitting → submitted
- *                                                                     ↘ pending
+ *   loading → locked → lobby → starting → exam → submitting → submitted
+ *                           ↘ closed                        ↘ pending
  *
- * The transition that matters is `starting`: at `startsAt` the client asks for
- * the decryption key, decrypts the paper it already downloaded in the lobby,
- * and renders. The origin serves a ~200 byte response, not 1.5 MB.
+ * The transition that matters is `starting`: the client asks for the
+ * decryption key, decrypts the paper it already downloaded, and renders. The
+ * origin serves a ~200 byte response, not 1.5 MB. In the rolling window the
+ * student triggers it by pressing a button, rather than a shared clock
+ * triggering it for everyone at once.
+ *
+ * `waiting` and `missed` are gone with the lobby. There is no waiting room to
+ * open, and arriving late is no longer a way to lose the paper — the only way
+ * to be shut out now is the window itself ending, which is `closed`.
  *
  * `locked` is the phase before any of that: the test is on sale but its
  * `tests.status` is still `scheduled`, so the paper is not open to anyone. The
@@ -40,8 +46,7 @@ export type Phase =
   | { name: 'error'; message: string }
   | { name: 'signed-out' }
   | { name: 'locked'; status: TestStatusResponse }
-  | { name: 'waiting'; status: TestStatusResponse }
-  | { name: 'missed'; status: TestStatusResponse }
+  | { name: 'closed'; status: TestStatusResponse }
   | { name: 'lobby'; status: TestStatusResponse }
   | { name: 'starting'; status: TestStatusResponse }
   | { name: 'exam'; status: TestStatusResponse; paper: Paper }
@@ -66,22 +71,25 @@ export function phaseFor(status: TestStatusResponse, now: number): Phase {
     return { name: 'submitted', receipt: status.attempt.receipt };
   }
   if (!status.examOpen) return { name: 'locked', status };
-  if (now < status.lobbyOpensAt) return { name: 'waiting', status };
-  if (now < status.startsAt) return { name: 'lobby', status };
-  if (status.attempt) return { name: 'starting', status };
+
+  // Before the window opens, and after it shuts, there is nothing to enter.
+  // Both are the same screen with different wording; neither is a failure the
+  // student can do anything about, so neither pretends to be recoverable.
+  if (now < status.startsAt || now >= status.endsAt) return { name: 'closed', status };
+
   /*
-   * Past the start with no attempt row: registration closed when the paper
-   * opened and the server will refuse /attempt/register with
-   * `registration_closed`.
+   * Inside the window. A student who has already started goes straight back to
+   * their paper — `starting` re-requests the key, and the server hands back the
+   * SAME deadline it stamped the first time, so a refresh, a crash or a second
+   * device resumes the original clock rather than restarting it.
    *
-   * This used to fall through to `waiting`, which was the wrong screen in the
-   * worst way — it reads "this page will let you in automatically", and it
-   * never could, because the waiting-to-lobby timer only fires while
-   * `now >= lobbyOpensAt && now < startsAt`, a window that has already passed.
-   * A student who was late, or whose payment landed late, sat watching a
-   * promise the page could not keep.
+   * Everyone else gets the instructions page, where their clock is not yet
+   * running. This is the whole difference from the synchronised model: the
+   * decision to start belongs to the student, and arriving at any hour of any
+   * day inside the window is a normal thing to do rather than an error.
    */
-  return { name: 'missed', status };
+  if (status.attempt?.startedAt) return { name: 'starting', status };
+  return { name: 'lobby', status };
 }
 
 async function sampleClock(): Promise<ServerClock> {
@@ -170,12 +178,15 @@ export function App() {
     return () => clearInterval(timer);
   }, [phase.name, clock]);
 
-  /* ------------------------------------------------- waiting → lobby --- */
+  /* -------------------------------------------------- closed → lobby --- */
   useEffect(() => {
-    if (phase.name !== 'waiting' || !clock) return;
+    if (phase.name !== 'closed' || !clock) return;
+    // Only one of the two `closed` cases can resolve itself: a tab left open
+    // overnight on a window that has not opened yet. The other — a window that
+    // has ended — is terminal, and a timer that kept hoping would be a lie.
     const timer = setInterval(() => {
       const now = clock.now();
-      if (now >= phase.status.lobbyOpensAt && now < phase.status.startsAt) {
+      if (now >= phase.status.startsAt && now < phase.status.endsAt) {
         setPhase({ name: 'lobby', status: phase.status });
       }
     }, 1000);
@@ -358,48 +369,36 @@ export function App() {
     case 'locked':
       return <ComingSoon status={phase.status} />;
 
-    case 'waiting':
-      return (
-        <main className="page">
-          <h1 className="page__title">{phase.status.name}</h1>
-          <p className="page__lede">
-            The waiting room opens 30 minutes before the test. Come back then. This page will
-            let you in automatically.
-          </p>
-          <section className="panel">
-            <h2 className="panel__title">Opens</h2>
-            <p className="muted" style={{ margin: 0 }}>
-              {new Date(phase.status.lobbyOpensAt).toLocaleString()}
-            </p>
-          </section>
-          {!phase.status.paid ? (
-            <div className="notice" style={{ marginTop: 16 }}>
-              We have not received your payment for this test. Complete it before the waiting room
-              opens, or you will not be able to enter.
-            </div>
-          ) : null}
-        </main>
-      );
-
-    case 'missed': {
-      const over = clock !== null && clock.now() > phase.status.endsAt;
+    case 'closed': {
+      const before = clock !== null && clock.now() < phase.status.startsAt;
+      const sat = Boolean(phase.status.attempt?.submittedAt);
       return (
         <main className="page">
           <h1 className="page__title">{phase.status.name}</h1>
           <div className="notice">
-            {over
-              ? 'This test has finished, and our records show no paper for your account.'
-              : 'The paper has already started, and registration closed when it opened.'}
+            {before
+              ? `This test opens on ${new Date(phase.status.startsAt).toLocaleString()}.`
+              : sat
+                ? 'This test has closed. Your paper was submitted and is with us.'
+                : 'This test has closed.'}
           </div>
           <p className="page__lede">
-            Entry is from the waiting room, which opens 30 minutes before the start and closes
-            the moment the paper does. There is no way to join once it has begun.
+            {before
+              ? 'You can sit it at any time you like between then and '
+                + `${new Date(phase.status.endsAt).toLocaleString()}. `
+                + 'Come back whenever suits you — there is no fixed start time and no queue.'
+              : sat
+                ? 'Nothing more is needed from you. Results are announced to everyone at once.'
+                : 'The window for this paper has passed, and our records show no attempt for '
+                  + 'your account.'}
           </p>
-          <p className="page__lede">
-            If you believe this is wrong — you were in the waiting room, or you paid and could
-            not get in — write to us with the email address you registered with, and we will
-            look at what the server recorded.
-          </p>
+          {!before && !sat ? (
+            <p className="page__lede">
+              If you believe this is wrong — you sat the paper, or you paid and could not get in
+              — write to us with the email address you registered with, and we will look at what
+              the server recorded.
+            </p>
+          ) : null}
           <a className="btn btn--primary" href={`${WEB_URL}/register`}>
             Back to your registration
           </a>

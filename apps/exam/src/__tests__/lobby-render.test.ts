@@ -14,26 +14,37 @@ import type { ServerClock } from '../lib/clock.js';
  * the marking scheme, the length of this particular paper, and a legend that
  * matches the navigator they are about to use.
  *
- * The begin button is the other half. It is off until the paper opens *and*
- * the box is ticked, and a page that let a student in early would be handing
- * out a key the server has not released.
+ * The begin button is the other half. In the rolling window it is no longer
+ * gated on a clock — there is nothing to wait for — but it is still gated on
+ * the acknowledgement, because pressing it starts a clock that cannot be
+ * stopped or restarted.
  */
 
-const START = Date.UTC(2026, 10, 29, 3, 30, 0);
+const OPENS = Date.UTC(2026, 10, 29, 3, 30, 0);
+const CLOSES = OPENS + 3 * 24 * 60 * 60_000;
 const MINUTES = 180;
 
 function status(overrides: Partial<TestStatusResponse> = {}): TestStatusResponse {
   return {
     testId: 4,
     name: 'JEESociety Scholarship Test',
-    startsAt: START,
-    endsAt: START + MINUTES * 60_000,
-    lobbyOpensAt: START - 30 * 60_000,
-    serverTime: START - 5 * 60_000,
+    startsAt: OPENS,
+    endsAt: CLOSES,
+    lobbyOpensAt: OPENS,
+    durationMinutes: MINUTES,
+    deadlineAt: null,
+    serverTime: OPENS,
     paperUrl: '/papers/test-4-abc123.json',
     paid: true,
     examOpen: true,
-    attempt: { id: 'a1', status: 'registered', revision: 0, submittedAt: null, receipt: null },
+    attempt: {
+      id: 'a1',
+      status: 'registered',
+      revision: 0,
+      startedAt: null,
+      submittedAt: null,
+      receipt: null,
+    },
     ...overrides,
   } as TestStatusResponse;
 }
@@ -47,14 +58,14 @@ function render(at: number, overrides: Partial<TestStatusResponse> = {}) {
 
 describe('the instructions screen', () => {
   it('names itself and the test it is for', () => {
-    const html = render(START - 5 * 60_000);
+    const html = render(OPENS + 60_000);
     expect(html).toContain('General instructions');
     expect(html).toContain('JEESociety Scholarship Test');
     expect(html).toContain('Read this before you begin.');
   });
 
   it('quotes the marking scheme and this paper&#x27;s own length', () => {
-    const html = render(START - 5 * 60_000);
+    const html = render(OPENS + 60_000);
     expect(html).toContain(`${PAPER.totalCount} questions`);
     expect(html).toContain(`${PAPER.maxMarks} marks`);
     expect(html).toContain(`${MINUTES} minutes`);
@@ -63,12 +74,35 @@ describe('the instructions screen', () => {
 
   /*
    * A 90-minute mock must not tell a student it is three hours long. The
-   * length is read off this test's window, not off a constant.
+   * length is the test's own duration — NOT the width of the window, which in
+   * a rolling test is days and would read as 4,320 minutes.
    */
-  it('takes the length from the window rather than a constant', () => {
-    const html = render(START - 60_000, { endsAt: START + 90 * 60_000 });
+  it('takes the length from the duration, not the width of the window', () => {
+    const html = render(OPENS + 60_000, { durationMinutes: 90 });
     expect(html).toContain('90 minutes');
     expect(html).not.toContain('180 minutes');
+  });
+
+  /*
+   * The clip, said in advance. A student beginning 40 minutes before the
+   * window closes gets 40 minutes, and finding that out from a timer that
+   * reads wrong would be the cruellest way to learn it.
+   */
+  it('warns a late starter that their time is cut short by the close', () => {
+    const html = render(CLOSES - 40 * 60_000);
+    expect(html).toContain('40 minutes');
+    expect(html).toContain('no paper runs past that');
+  });
+
+  it('tells a student their clock has not started yet', () => {
+    const html = render(OPENS + 60_000);
+    expect(html).toContain('Your clock starts when you press begin');
+  });
+
+  it('states that this is their one attempt', () => {
+    const html = render(OPENS + 60_000);
+    expect(html).toContain('once');
+    expect(html).toContain('this is my one attempt');
   });
 
   /*
@@ -77,7 +111,7 @@ describe('the instructions screen', () => {
    * here without anyone remembering to add it.
    */
   it('shows every state the navigator can draw', () => {
-    const html = render(START - 60_000);
+    const html = render(OPENS + 60_000);
     for (const item of PALETTE_LEGEND) {
       // `&` arrives escaped in the markup, as it must.
       expect(html).toContain(item.label.replace(/&/g, '&amp;'));
@@ -85,13 +119,16 @@ describe('the instructions screen', () => {
     }
   });
 
-  it('counts down and keeps the button shut before the paper opens', () => {
-    const html = render(START - 125_000);
-    expect(html).toContain('The paper opens in');
-    expect(html).toContain('00:02:05');
-    expect(html).toContain('Opens in');
+  it('keeps the button shut before the window opens', () => {
+    const html = render(OPENS - 125_000);
+    expect(html).toContain('This test opens');
+    expect(html).toContain('Not open yet');
     expect(html).toContain('disabled');
-    expect(html).not.toContain('Begin the paper');
+  });
+
+  it('keeps the button shut once the window has closed', () => {
+    const html = render(CLOSES + 60_000);
+    expect(html).toContain('disabled');
   });
 
   /*
@@ -99,15 +136,15 @@ describe('the instructions screen', () => {
    * point of the screen, so it cannot be the thing that is skipped.
    */
   it('still refuses once open until the box is ticked', () => {
-    const html = render(START + 1000);
-    expect(html).toContain('The paper is open');
-    expect(html).toContain('Begin the paper');
+    const html = render(OPENS + 1000);
+    expect(html).toContain('You have');
+    expect(html).toContain(`Start my ${MINUTES} minutes`);
     expect(html).toContain('disabled');
     expect(html).toContain('Tick the box above to begin.');
   });
 
   it('keeps the device checks on the page', () => {
-    const html = render(START - 60_000);
+    const html = render(OPENS + 60_000);
     expect(html).toContain('Checks on this device');
     expect(html).toContain('Your answers can reach our servers');
   });

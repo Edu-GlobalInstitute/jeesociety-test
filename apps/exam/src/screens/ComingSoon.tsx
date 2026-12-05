@@ -38,12 +38,12 @@ export function ComingSoon({ status }: ComingSoonProps) {
       <section className="panel">
         <h2 className="panel__title">When</h2>
         <p className="muted" style={{ margin: '0 0 10px' }}>
-          {starts.toLocaleString()} · 3 hours · 75 questions
+          Opens {starts.toLocaleString()} · {status.durationMinutes} minutes · 75 questions
         </p>
         <p className="muted" style={{ margin: 0 }}>
-          The waiting room opens thirty minutes before that, at{' '}
-          {new Date(status.lobbyOpensAt).toLocaleTimeString()}. We will email you the day before
-          with the link and what to have ready.
+          You choose when to sit it. The paper stays open until{' '}
+          {new Date(status.endsAt).toLocaleString()}, and your {status.durationMinutes} minutes
+          start when you press begin — not before. We will email you when it opens.
         </p>
       </section>
 

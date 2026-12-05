@@ -195,8 +195,8 @@ export function updateTest(
 
 /**
  * SECRET. Reads the paper decryption key. Called from exactly one place:
- * GET /attempt/key, after it has checked that now >= starts_at and that this
- * user holds a registered attempt. The returned string goes into a response
+ * GET /attempt/key, after it has checked that the window is open and that this
+ * user holds a registered, unsubmitted attempt. The returned string goes into a response
  * body; nothing else from this row may.
  */
 export async function readPaperKeyForRelease(
@@ -204,7 +204,12 @@ export async function readPaperKeyForRelease(
   db?: Queryable,
 ): Promise<string | null> {
   const row = await one<{ paper_key: string | null }>(
-    `SELECT paper_key FROM tests WHERE id = $1 AND now() >= starts_at`,
+    // Both bounds, in SQL, so a bug in the route cannot release the paper
+    // before the window opens or after it has closed. In the rolling window
+    // these are the window's edges, not one student's clock — the clock is
+    // enforced on sync and submit, against attempts.deadline_at.
+    `SELECT paper_key FROM tests
+      WHERE id = $1 AND now() >= starts_at AND now() < ends_at`,
     [testId],
     db,
   );

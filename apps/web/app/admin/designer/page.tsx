@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { CLIENT_TIMING } from '@jee/shared';
 import { api, adminErrorMessage } from '../../../lib/api';
 import Link from 'next/link';
 
@@ -162,10 +161,15 @@ function statusChip(status: string): string {
 /**
  * The create form.
  *
- * Both timings default to something sensible — a mock next Sunday morning — so
- * the common case is naming it and pressing create. The lobby defaults to
- * fifteen minutes before the start, which is the window the exam app's lobby
- * was written around.
+ * The timings default to something sensible — a mock opening next Sunday
+ * morning and staying open for three days — so the common case is naming it
+ * and pressing create.
+ *
+ * Three fields, and the distinction between them is the whole model: the
+ * window opens, the window closes, and each student gets their own duration
+ * somewhere inside it. The form shows the derived LAST START TIME, because
+ * that is the number an operator must publish and the one nobody works out
+ * correctly in their head.
  */
 function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const nextSunday = (() => {
@@ -178,9 +182,27 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
   const [kind, setKind] = useState<'mock' | 'scholarship'>('mock');
   const [day, setDay] = useState(nextSunday);
   const [startTime, setStartTime] = useState('09:00');
+  /** How many days the window stays open. 0 is a single-sitting test. */
+  const [openDays, setOpenDays] = useState(3);
+  const [closeTime, setCloseTime] = useState('21:00');
   const [duration, setDuration] = useState(180);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  /*
+   * The last moment a student can begin and still get their full time. It is
+   * the number an operator actually has to publish, and nobody derives it
+   * correctly under pressure, so it is derived here.
+   */
+  const lastStartLabel = (() => {
+    try {
+      const close = new Date(`${day}T${closeTime}:00+05:30`);
+      close.setDate(close.getDate() + openDays);
+      return new Date(close.getTime() - duration * 60_000).toLocaleString('en-IN');
+    } catch {
+      return '—';
+    }
+  })();
 
   async function submit() {
     setBusy(true);
@@ -190,13 +212,22 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
       // admin's local time, and a paper would open at the wrong hour for every
       // student in the country.
       const startsAt = new Date(`${day}T${startTime}:00+05:30`);
-      const endsAt = new Date(startsAt.getTime() + duration * 60_000);
-      // From the shared constant, not a number typed here. This read 15 minutes
-      // while CLIENT_TIMING.lobbyLeadMs was 30 and both the waiting-room screen
-      // and the coming-soon screen told students thirty — so a test created here
-      // opened its lobby half as early as the copy promised, and the paper
-      // download had half the window to spread across.
-      const lobbyOpensAt = new Date(startsAt.getTime() - CLIENT_TIMING.lobbyLeadMs);
+      /*
+       * The window CLOSES here — it is not the end of anyone's paper. A
+       * student's own three hours are `durationMinutes` from whenever they
+       * begin, clipped at this instant. Writing `startsAt + duration` here, as
+       * this form used to, would produce a window exactly one sitting wide and
+       * silently turn the rolling test back into a synchronised one.
+       */
+      const closeDay = new Date(`${day}T${closeTime}:00+05:30`);
+      closeDay.setDate(closeDay.getDate() + openDays);
+      const endsAt = closeDay;
+      /*
+       * There is no lobby any more; the column survives because dropping one
+       * cannot be undone. Pinned to the start so the window stays ordered and
+       * nothing is waiting on it.
+       */
+      const lobbyOpensAt = startsAt;
 
       await api('/admin/tests', {
         method: 'POST',
@@ -252,7 +283,27 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
           />
         </label>
         <label className="field">
-          <span>Duration (minutes)</span>
+          <span>Open for (days)</span>
+          <input
+            className="inp tnum"
+            type="number"
+            min={0}
+            max={30}
+            value={openDays}
+            onChange={(event) => setOpenDays(Number(event.target.value))}
+          />
+        </label>
+        <label className="field">
+          <span>Closes at (IST)</span>
+          <input
+            className="inp"
+            type="time"
+            value={closeTime}
+            onChange={(event) => setCloseTime(event.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>Each student gets (minutes)</span>
           <input
             className="inp tnum"
             type="number"
@@ -264,8 +315,11 @@ function CreateTest({ onClose, onCreated }: { onClose: () => void; onCreated: ()
         </label>
       </div>
       <p className="ap__sub">
-        The lobby opens {CLIENT_TIMING.lobbyLeadMs / 60_000} minutes before the start. The test is
-        created as a draft. Nothing is visible to students until you launch it.
+        Students may begin any time between the start and the close, and each gets {duration}{' '}
+        minutes from the moment they begin. Anyone starting within {duration} minutes of the close
+        gets only the time that is left — so announce a last start time of{' '}
+        <strong>{lastStartLabel}</strong>, not just the closing time. The test is created as a
+        draft; nothing is visible to students until you launch it.
       </p>
       <div className="row">
         <button type="button" className="btn btn--go" disabled={busy || name.trim().length < 3} onClick={submit}>

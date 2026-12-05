@@ -47,9 +47,21 @@ export type SubmitResponse = z.infer<typeof SubmitResponseSchema>;
 export const TestStatusResponseSchema = z.object({
   testId: z.number().int(),
   name: z.string(),
+  /** The window opens: the earliest a student may begin. */
   startsAt: z.number().int(),
+  /** The window closes: no new start, and every running clock is cut here. */
   endsAt: z.number().int(),
+  /** Vestigial. The rolling window has no lobby; kept so old clients parse. */
   lobbyOpensAt: z.number().int(),
+  /** How long one student gets, once they begin. */
+  durationMinutes: z.number().int(),
+  /**
+   * This student's own deadline, or null before they open the paper.
+   *
+   * `min(start + duration, endsAt)`. Everything the exam app counts down to is
+   * this, never `endsAt` — those are days apart in a rolling window.
+   */
+  deadlineAt: z.number().int().nullable(),
   serverTime: z.number().int(),
   paperUrl: z.string().nullable(),
   /** Whether this user has paid and may enter the lobby. */
@@ -65,6 +77,8 @@ export const TestStatusResponseSchema = z.object({
       id: z.string().uuid(),
       status: z.string(),
       revision: z.number().int().nonnegative(),
+      /** When they opened the paper, or null if they have not. */
+      startedAt: z.string().nullable(),
       submittedAt: z.string().nullable(),
       receipt: z.string().nullable(),
     })
@@ -81,9 +95,10 @@ export const RegisterResponseSchema = z.object({
 export type RegisterResponse = z.infer<typeof RegisterResponseSchema>;
 
 export const KeyResponseSchema = z.object({
-  /** base64url AES-GCM key. Released at starts_at and not one millisecond before. */
+  /** base64url AES-GCM key. Released only inside the window. */
   key: z.string(),
   attemptId: z.string().uuid(),
+  /** This student's deadline, stamped on first issue and stable across retries. */
   endsAt: z.number().int(),
   serverTime: z.number().int(),
 });

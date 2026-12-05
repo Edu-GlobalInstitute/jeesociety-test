@@ -163,21 +163,38 @@ export interface AutoSubmitResult {
 }
 
 /**
- * Finalises every attempt that is still open, from its last synced answers.
+ * Finalises every attempt whose own clock has run out, from its last synced
+ * answers.
  *
  * This is what makes the submit button a convenience rather than a requirement:
  * a student whose machine died at minute 178 is graded on whatever the server
  * last received, which is at most 90 seconds behind what they typed.
  *
- * One statement, so there is no partial sweep to resume. Re-running it is a
- * no-op because `submitted_at IS NULL` no longer matches anything.
+ * In the rolling window this is a SWEEP, not a single end-of-event pass. It
+ * runs every minute for the whole length of the window and finalises the
+ * handful of students who have just timed out, rather than the whole cohort at
+ * once. That changes three things from the synchronised model:
  *
- * `status = 'in_progress'` deliberately excludes attempts that registered in the
- * lobby and never started: those have no key, no answers and no business
- * carrying a receipt. They are counted separately in the reconciliation report.
+ *   * The bound is `deadline_at`, each student's own, not the test's ends_at.
+ *   * It must be cheap when it matches nothing, which is most of the time.
+ *     `attempts_deadline_sweep_idx` is partial on exactly this predicate.
+ *   * It is no longer the last thing that happens to the test, so it does NOT
+ *     close the test row. The scheduler does that, once, after ends_at.
+ *
+ * `grace` is the same submit grace the routes honour, so the sweep never
+ * finalises an attempt whose own submission is still legitimately in flight --
+ * the client jitters across 45 s and then retries with backoff.
+ *
+ * Still one statement, so there is no partial sweep to resume, and re-running
+ * it is a no-op because `submitted_at IS NULL` no longer matches.
+ *
+ * `status = 'in_progress'` deliberately excludes attempts that registered and
+ * never opened the paper: those have no key, no answers, no deadline and no
+ * business carrying a receipt. They are counted separately in the report.
  */
 export async function autoSubmitAll(
   testId: number,
+  graceMs: number,
   db?: Queryable,
 ): Promise<AutoSubmitResult> {
   const finalised = await rows<{ id: string }>(
@@ -188,8 +205,10 @@ export async function autoSubmitAll(
       WHERE test_id = $1
         AND submitted_at IS NULL
         AND status = 'in_progress'
+        AND deadline_at IS NOT NULL
+        AND now() > deadline_at + make_interval(secs => $2::double precision / 1000)
       RETURNING id`,
-    [testId],
+    [testId, graceMs],
     db,
   );
   return { autoSubmitted: finalised.length };
@@ -225,10 +244,15 @@ export async function reconciliationReport(
        count(*) FILTER (WHERE key_issued_at IS NULL)               AS never_started,
        count(*) FILTER (WHERE key_issued_at IS NOT NULL
                           AND answers = '{}'::jsonb)               AS zero_answer,
+       -- Stale against the student's OWN deadline, not a shared close time:
+       -- in a rolling window those differ by days, and comparing every
+       -- attempt to tests.ends_at would report the entire cohort as stale.
+       -- An attempt still running is not stale yet, so it is excluded.
        count(*) FILTER (WHERE key_issued_at IS NOT NULL
+                          AND deadline_at IS NOT NULL
+                          AND now() > deadline_at
                           AND (last_sync_at IS NULL
-                               OR last_sync_at < (SELECT ends_at FROM tests WHERE id = $1)
-                                                 - interval '5 minutes')) AS stale_at_close
+                               OR last_sync_at < deadline_at - interval '5 minutes')) AS stale_at_close
      FROM attempts WHERE test_id = $1`,
     [testId],
     db,

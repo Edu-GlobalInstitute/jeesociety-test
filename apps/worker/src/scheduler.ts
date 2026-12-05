@@ -1,7 +1,7 @@
 import { SERVER_TIMING, CLIENT_TIMING } from '@jee/shared';
 import { jobs, tests, type Pool } from '@jee/db';
 import type { Logger } from 'pino';
-import { runAutoSubmit } from './jobs/autoSubmit.js';
+import { runAutoSubmit, sweepExpiredAttempts } from './jobs/autoSubmit.js';
 import { runMcqScoring } from './jobs/mcqScore.js';
 import { runComputeFlags } from './jobs/computeFlags.js';
 
@@ -24,12 +24,22 @@ export interface SchedulerDeps {
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** How often the deadline sweep runs, regardless of how fast the loop polls. */
+const SWEEP_INTERVAL_MS = 60_000;
+
 /**
  * Makes sure the jobs that must happen are on the queue, against the window the
  * test currently has. Idempotent: calling it on every poll never duplicates a
  * run, and never moves a job that is already claimed (see `scheduleJob`).
  *
- * Auto-submit is scheduled the moment a test is known, not at the end of the
+ * The job queued here is the END-OF-WINDOW close, not the per-student
+ * finalising — that is `sweepExpiredAttempts`, which runs inline on every poll
+ * because it must happen continuously rather than once. This one still fires
+ * at `ends_at + autoSubmitDelayMs`, which is safe for a rolling window because
+ * every student's deadline is clipped at `ends_at`: the last possible clock
+ * runs out then, and never after.
+ *
+ * It is scheduled the moment a test is known, not at the end of the
  * test, so that it exists on the queue well before it is needed. That is also
  * why this re-reads the test every poll rather than only at boot: a paper that
  * is rescheduled between now and the event must drag its safety net with it,
@@ -55,12 +65,38 @@ export async function ensureScheduled(pool: Pool, log: Logger): Promise<void> {
   }
 }
 
+/**
+ * Runs the per-student auto-submit sweep, at most once a minute.
+ *
+ * The poll loop ticks every 5 seconds because that is the right latency for
+ * claiming a due job, but a student's deadline does not need 5-second
+ * resolution — being finalised up to a minute after their time runs out costs
+ * them nothing, because the routes have already stopped accepting their
+ * answers at the deadline itself. This keeps the sweep off 11 of every 12
+ * polls across a window that may be three days long.
+ *
+ * In-process state, deliberately: it is an optimisation, not correctness. A
+ * worker that restarts simply sweeps on its first poll, and a sweep that runs
+ * more often than intended is a no-op UPDATE.
+ */
+let lastSweepAt = 0;
+
+async function sweepIfDue(pool: Pool, log: Logger): Promise<void> {
+  if (Date.now() - lastSweepAt < SWEEP_INTERVAL_MS) return;
+  lastSweepAt = Date.now();
+
+  const test = await tests.getCurrentTest(pool);
+  if (!test || test.status !== 'live') return;
+  await sweepExpiredAttempts(test.id, pool, log);
+}
+
 export async function runScheduler(deps: SchedulerDeps): Promise<void> {
   const { pool, log } = deps;
 
   while (deps.isRunning()) {
     try {
       await ensureScheduled(pool, log);
+      await sweepIfDue(pool, log);
       const run = await jobs.claimNextJobRun(SERVER_TIMING.jobLockMs, pool);
 
       if (!run) {

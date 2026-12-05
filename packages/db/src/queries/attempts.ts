@@ -19,6 +19,16 @@ export interface AttemptRow {
   status: AttemptStatus;
   registered_at: Date | null;
   key_issued_at: Date | null;
+  /**
+   * When this student's clock runs out: `key_issued_at` plus the test's
+   * duration, clipped at the window's `ends_at`. Stamped once, when the key is
+   * first issued, and never moved again -- see 013_rolling_window.sql.
+   *
+   * Null until they open the paper. Every timing decision for a student reads
+   * this and not `tests.ends_at`, because in a rolling window no two students
+   * share a deadline.
+   */
+  deadline_at: Date | null;
   last_sync_at: Date | null;
   submitted_at: Date | null;
   receipt: string | null;
@@ -31,9 +41,14 @@ export interface AttemptRow {
 
 const ATTEMPT_COLUMNS = `
   id, user_id, test_id, answers, revision, status,
-  registered_at, key_issued_at, last_sync_at, submitted_at, receipt,
+  registered_at, key_issued_at, deadline_at, last_sync_at, submitted_at, receipt,
   mcq_score, total_score, needs_review, flags, last_ip
 `;
+
+/** The same list, qualified, for the one statement that joins `tests`. */
+const ATTEMPT_COLUMNS_QUALIFIED = ATTEMPT_COLUMNS.split(',')
+  .map((column) => `a.${column.trim()}`)
+  .join(', ');
 
 export function getAttempt(attemptId: string, db?: Queryable): Promise<AttemptRow | null> {
   return one<AttemptRow>(
@@ -56,10 +71,14 @@ export function getAttemptForUser(
 }
 
 /**
- * Registration is what admits a student. It happens in the lobby, and after
- * starts_at the route refuses to call this at all — the cutoff is on
- * registration, never on the later key request, so a student whose key call is
- * slow still gets in.
+ * Registration is what admits a student. In the rolling window it is no longer
+ * a separate ceremony in a lobby: the route calls this and then issues the key
+ * in the same visit, at whatever hour the student turns up. The cutoff that
+ * used to sit on it — `starts_at` — is gone, and the only bound left is the
+ * window's `ends_at`, checked in the route.
+ *
+ * Registering still does NOT start the clock. That happens in `markKeyIssued`,
+ * when the paper is actually handed over.
  *
  * ON CONFLICT makes a double-click, a refresh or two open tabs return the same
  * row rather than an error.
@@ -79,14 +98,36 @@ export function registerAttempt(
   );
 }
 
-/** Records that the paper key was handed over and the student is now sitting. */
+/**
+ * Records that the paper key was handed over, and starts this student's clock.
+ *
+ * Both halves are COALESCE'd onto their existing values, which is the whole
+ * anti-abuse story for a rolling window: a student who opens the paper, reads
+ * it, closes the tab and comes back an hour later re-enters a test with one
+ * hour less on it. Re-requesting the key cannot rewind the deadline, because
+ * the second call writes nothing.
+ *
+ * The deadline is computed in SQL, from `now()` and the test row, so it cannot
+ * be set by anything the client sends, and the LEAST() clip against ends_at is
+ * applied in the same statement that issues the key. There is no window in
+ * which an attempt exists with an unclipped deadline.
+ */
 export function markKeyIssued(attemptId: string, db?: Queryable): Promise<AttemptRow | null> {
   return one<AttemptRow>(
-    `UPDATE attempts
-        SET key_issued_at = COALESCE(key_issued_at, now()),
-            status = CASE WHEN status = 'registered' THEN 'in_progress' ELSE status END
-      WHERE id = $1
-      RETURNING ${ATTEMPT_COLUMNS}`,
+    `UPDATE attempts a
+        SET key_issued_at = COALESCE(a.key_issued_at, now()),
+            deadline_at = COALESCE(
+              a.deadline_at,
+              LEAST(
+                now() + make_interval(mins => t.duration_minutes),
+                t.ends_at
+              )
+            ),
+            status = CASE WHEN a.status = 'registered' THEN 'in_progress' ELSE a.status END
+       FROM tests t
+      WHERE a.id = $1
+        AND t.id = a.test_id
+      RETURNING ${ATTEMPT_COLUMNS_QUALIFIED}`,
     [attemptId],
     db,
   );

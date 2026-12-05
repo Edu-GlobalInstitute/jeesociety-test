@@ -25,6 +25,25 @@ afterAll(async () => {
   await db.drop();
 });
 
+/**
+ * Runs every started attempt's clock out.
+ *
+ * The sweep finalises by `deadline_at`, not by the test's window, so a fixture
+ * whose students still have time left is correctly left alone — which would
+ * make every case in this file pass by doing nothing. This is what "their time
+ * ran out" looks like in the database. `key_issued_at` moves with it because
+ * the CHECK on `attempts` refuses a deadline that precedes the start.
+ */
+async function timeUp(testId: number): Promise<void> {
+  await db.pool.query(
+    `UPDATE attempts
+        SET key_issued_at = now() - interval '200 minutes',
+            deadline_at = now() - interval '20 minutes'
+      WHERE test_id = $1 AND key_issued_at IS NOT NULL`,
+    [testId],
+  );
+}
+
 describe('autoSubmitAll', () => {
   it('finalises a student whose machine died at minute 178', async () => {
     const fixture = await seedFixture(db.pool);
@@ -40,7 +59,8 @@ describe('autoSubmitAll', () => {
     );
 
     // The laptop dies here. No submit ever arrives.
-    const result = await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    const result = await autoSubmitAll(fixture.testId, 0, db.pool);
     expect(result.autoSubmitted).toBe(1);
 
     const attempt = await getAttempt(fixture.attemptId, db.pool);
@@ -52,7 +72,8 @@ describe('autoSubmitAll', () => {
 
   it('issues a parseable AUTO receipt', async () => {
     const fixture = await seedFixture(db.pool);
-    await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    await autoSubmitAll(fixture.testId, 0, db.pool);
     const attempt = await getAttempt(fixture.attemptId, db.pool);
 
     const parsed = parseReceipt(attempt!.receipt!);
@@ -73,7 +94,8 @@ describe('autoSubmitAll', () => {
     );
     const before = await getAttempt(fixture.attemptId, db.pool);
 
-    await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    await autoSubmitAll(fixture.testId, 0, db.pool);
 
     const after = await getAttempt(fixture.attemptId, db.pool);
     expect(after!.status).toBe('submitted');
@@ -83,7 +105,8 @@ describe('autoSubmitAll', () => {
 
   it('does not finalise someone who registered in the lobby but never started', async () => {
     const fixture = await seedFixture(db.pool, { attemptStatus: 'registered' });
-    const result = await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    const result = await autoSubmitAll(fixture.testId, 0, db.pool);
 
     expect(result.autoSubmitted).toBe(0);
     const attempt = await getAttempt(fixture.attemptId, db.pool);
@@ -93,10 +116,12 @@ describe('autoSubmitAll', () => {
 
   it('is a no-op on a second run, so a restarted worker duplicates nothing', async () => {
     const fixture = await seedFixture(db.pool);
-    const first = await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    const first = await autoSubmitAll(fixture.testId, 0, db.pool);
     const receipt = (await getAttempt(fixture.attemptId, db.pool))!.receipt;
 
-    const second = await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    const second = await autoSubmitAll(fixture.testId, 0, db.pool);
     expect(first.autoSubmitted).toBe(1);
     expect(second.autoSubmitted).toBe(0);
     expect((await getAttempt(fixture.attemptId, db.pool))!.receipt).toBe(receipt);
@@ -106,7 +131,8 @@ describe('autoSubmitAll', () => {
     const fixture = await seedFixture(db.pool);
     for (let i = 0; i < 50; i += 1) await seedStudent(db.pool, fixture.testId);
 
-    const result = await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    const result = await autoSubmitAll(fixture.testId, 0, db.pool);
     expect(result.autoSubmitted).toBe(51);
 
     const open = await db.pool.query(
@@ -121,7 +147,8 @@ describe('autoSubmitAll', () => {
     const mine = await seedFixture(db.pool);
     const other = await seedFixture(db.pool);
 
-    await autoSubmitAll(mine.testId, db.pool);
+    await timeUp(mine.testId);
+    await autoSubmitAll(mine.testId, 0, db.pool);
 
     expect((await getAttempt(other.attemptId, db.pool))!.status).toBe('in_progress');
   });
@@ -129,7 +156,8 @@ describe('autoSubmitAll', () => {
   it('gives every auto-submitted attempt a distinct receipt', async () => {
     const fixture = await seedFixture(db.pool);
     for (let i = 0; i < 30; i += 1) await seedStudent(db.pool, fixture.testId);
-    await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    await autoSubmitAll(fixture.testId, 0, db.pool);
 
     const receipts = await db.pool.query<{ n: string }>(
       `SELECT count(DISTINCT receipt) AS n FROM attempts WHERE test_id = $1`,
@@ -140,8 +168,9 @@ describe('autoSubmitAll', () => {
 
   it('races against a submit landing at the same instant without double-finalising', async () => {
     const fixture = await seedFixture(db.pool);
+    await timeUp(fixture.testId);
     const [, submitted] = await Promise.all([
-      autoSubmitAll(fixture.testId, db.pool),
+      autoSubmitAll(fixture.testId, 0, db.pool),
       submitAttempt(
         {
           attemptId: fixture.attemptId,
@@ -191,7 +220,8 @@ describe('reconciliationReport', () => {
       db.pool,
     );
 
-    await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    await autoSubmitAll(fixture.testId, 0, db.pool);
     const report = await reconciliationReport(fixture.testId, db.pool);
 
     expect(report).toMatchObject({
@@ -207,15 +237,20 @@ describe('reconciliationReport', () => {
 
   it('counts attempts that started and never answered anything', async () => {
     const fixture = await seedFixture(db.pool);
-    await autoSubmitAll(fixture.testId, db.pool);
+    await timeUp(fixture.testId);
+    await autoSubmitAll(fixture.testId, 0, db.pool);
     const report = await reconciliationReport(fixture.testId, db.pool);
     // An unusually high number here means the paper never rendered for them.
     expect(report.zeroAnswer).toBe(1);
   });
 
-  it('counts attempts whose sync went quiet before the window closed', async () => {
+  it('counts attempts whose sync went quiet before their time ran out', async () => {
     const fixture = await seedFixture(db.pool);
-    // last_sync_at stays null: this student never synced at all.
+    // last_sync_at stays null: this student never synced at all. Their clock
+    // has to have run out for that to be a finding — an attempt still in
+    // progress is not stale, it is simply not finished, and counting it would
+    // make the report alarming for the whole length of a three-day window.
+    await timeUp(fixture.testId);
     const report = await reconciliationReport(fixture.testId, db.pool);
     expect(report.staleAtClose).toBe(1);
   });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MCQ_MARKS, PAPER, type TestStatusResponse } from '@jee/shared';
-import { countdown, formatCountdown, type ServerClock } from '../lib/clock.js';
+import { countdown, type ServerClock } from '../lib/clock.js';
 import { checkIndexedDbWritable, checkLocalStorage } from '../lib/idb.js';
 import { ensurePaperDownloaded } from '../lib/paper.js';
 import { ApiError, registerAttempt, syncAttempt } from '../lib/api.js';
@@ -8,24 +8,25 @@ import { MathWarmup } from '../components/MathWarmup.js';
 import { PALETTE_LEGEND } from '../components/Navigator.js';
 
 /**
- * The lobby, which is also the instructions page.
+ * The instructions page, and the last thing a student sees before their clock
+ * starts.
  *
- * It exists to find problems while there is still time to fix them, to spread
- * 10,000 arrivals across 30 minutes instead of one instant, and to tell a
- * student what the next three hours will be like before the clock is running.
+ * It was a lobby: a waiting room that opened 30 minutes before a synchronised
+ * start and spread 10,000 simultaneous arrivals. The window is rolling now --
+ * open for days, with each student timed from their own first keystroke -- so
+ * there is nothing to wait for and arrivals spread themselves. What remains is
+ * the part that was always doing the real work:
  *
- * Four things happen here, in this order:
- *   1. register — this is what admits the student; it closes at starts_at
+ *   1. register — admits the student; refused only once the window has closed
  *   2. environment checks, including a real sync round trip
  *   3. the encrypted paper downloads in the background
- *   4. a countdown driven by server time
+ *   4. the rules, and an acknowledgement of them
  *
- * The student leaves by pressing a button, not by the clock running out. That
- * is deliberate: the acknowledgement above the button is the one place where
- * the rules are put in front of someone who has to agree to them, and a page
- * that walked itself into the paper would make it decoration. Nothing is lost
- * by waiting — the window is fixed on the server, so a student who presses it
- * two minutes late has two minutes less, exactly as in a hall.
+ * Pressing the button is now a decision with a cost, which it never used to be:
+ * it is the instant the clock starts, and it cannot be taken back. Hence the
+ * wording on the button and the box above it. Nothing on this page is timed,
+ * and a student may read it for as long as they like -- that is the whole
+ * point of a window that does not start without them.
  */
 
 type CheckState = 'pending' | 'ok' | 'bad';
@@ -141,23 +142,35 @@ export function Lobby({ status, clock, onReady }: LobbyProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const toStart = countdown(status.startsAt, now);
-  const open = toStart.expired;
+  /*
+   * The window, not a start time. `open` can go false while a student sits on
+   * this page reading — the window closes on a wall clock regardless of who is
+   * mid-sentence — so the button is bound to it and not merely checked once.
+   */
+  const toClose = countdown(status.endsAt, now);
+  const open = now >= status.startsAt && !toClose.expired;
   const allChecksDone = checks.every((check) => check.state !== 'pending');
   const anyBad = checks.some((check) => check.state === 'bad');
   const canBegin = open && accepted && Boolean(attemptId);
 
   /*
-   * Quoted from the test being sat rather than from the paper, which is still
-   * ciphertext at this point: the key is not released until starts_at. The
-   * shape comes from PAPER — the same constant the landing page quotes — and
-   * the length from this test's own window, so a 90-minute mock does not tell
-   * a student it is three hours long.
+   * How long this student gets. It is the test's own duration now, not the
+   * width of the window: in a rolling window those are three hours and three
+   * days respectively, and subtracting the wrong pair told the student the
+   * paper was 4,320 minutes long.
    */
-  const minutes = useMemo(
-    () => Math.max(1, Math.round((status.endsAt - status.startsAt) / 60_000)),
-    [status.endsAt, status.startsAt],
-  );
+  const minutes = status.durationMinutes;
+
+  /*
+   * The clip. A student beginning 40 minutes before the window closes gets 40
+   * minutes, not the full duration, because their deadline is stamped
+   * min(now + duration, endsAt). It is the one genuinely surprising thing the
+   * rolling window does to a person, so it is said plainly and in advance
+   * rather than discovered on a timer that reads wrong.
+   */
+  const minutesLeftInWindow = Math.max(0, Math.floor((status.endsAt - now) / 60_000));
+  const clipped = open && minutesLeftInWindow < minutes;
+  const yourMinutes = clipped ? minutesLeftInWindow : minutes;
   const subjects = subjectSentence(PAPER.subjects);
 
   return (
@@ -175,15 +188,19 @@ export function Lobby({ status, clock, onReady }: LobbyProps) {
 
         <div className={`gi__clock${open ? ' gi__clock--open' : ''}`} aria-live="polite">
           <span className="gi__clockLabel">
-            {open ? 'The paper is open' : 'The paper opens in'}
+            {open ? 'You have' : 'This test opens'}
           </span>
-          {open ? null : <span className="gi__clockValue tnum">{formatCountdown(toStart)}</span>}
+          {open ? (
+            <span className="gi__clockValue tnum">{yourMinutes} minutes</span>
+          ) : null}
           <span className="gi__clockFoot">
-            {open
-              ? 'Tick the box below and begin. The window closes at '
-                + new Date(status.endsAt).toLocaleTimeString()
-                + '.'
-              : new Date(status.startsAt).toLocaleString()}
+            {!open
+              ? new Date(status.startsAt).toLocaleString()
+              : clipped
+                ? `Your clock would normally run ${minutes} minutes, but this test closes at `
+                  + `${new Date(status.endsAt).toLocaleString()} and no paper runs past that.`
+                : 'Your clock starts when you press begin, not before. '
+                  + `You may sit the paper any time until ${new Date(status.endsAt).toLocaleString()}.`}
           </span>
         </div>
 
@@ -220,6 +237,11 @@ export function Lobby({ status, clock, onReady }: LobbyProps) {
                   </li>
                 ))}
               </ul>
+            </li>
+            <li>
+              You may sit this paper <strong>once</strong>. When you submit, or when your time
+              runs out, your attempt is final — there is no second sitting, and the paper cannot
+              be reopened.
             </li>
             <li>
               If your connection drops, keep working. Your answers are kept on this device and
@@ -270,8 +292,9 @@ export function Lobby({ status, clock, onReady }: LobbyProps) {
               onChange={(event) => setAccepted(event.target.checked)}
             />
             <span>
-              I have read the instructions and I am ready to start. I understand the paper closes
-              at {new Date(status.endsAt).toLocaleTimeString()} whether or not I have submitted.
+              I have read the instructions and I am ready to start. I understand that my{' '}
+              {yourMinutes} minutes begin the moment I press the button, that closing the tab
+              does not pause them, and that this is my one attempt at this test.
             </span>
           </label>
 
@@ -281,16 +304,20 @@ export function Lobby({ status, clock, onReady }: LobbyProps) {
             disabled={!canBegin}
             onClick={() => attemptId && onReady(attemptId)}
           >
-            {open ? 'Begin the paper' : <span className="tnum">Opens in {formatCountdown(toStart)}</span>}
+            {open ? `Start my ${yourMinutes} minutes` : 'Not open yet'}
           </button>
 
           {open && !accepted ? (
             <p className="gi__hint">Tick the box above to begin.</p>
           ) : !open ? (
             <p className="gi__hint">
-              Stay on this page. You do not need to refresh — the button turns on by itself.
+              This test opens on {new Date(status.startsAt).toLocaleString()}.
             </p>
-          ) : null}
+          ) : (
+            <p className="gi__hint">
+              There is no rush — nothing is running until you press it.
+            </p>
+          )}
         </div>
       </article>
     </main>

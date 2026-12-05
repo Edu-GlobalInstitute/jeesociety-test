@@ -34,9 +34,16 @@ export function statusRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router
     res.json({
       testId: test.id,
       name: test.name,
+      // The WINDOW: when a student may begin, and when the chance to begin is
+      // gone. Not a countdown for anyone sitting the paper.
       startsAt: test.starts_at.getTime(),
       endsAt: test.ends_at.getTime(),
       lobbyOpensAt: test.lobby_opens_at.getTime(),
+      durationMinutes: test.duration_minutes,
+      // The student's own clock, once they have opened the paper; null before
+      // that. The exam app counts down to this and shows the window only to
+      // someone who has not started.
+      deadlineAt: attempt?.deadline_at?.getTime() ?? null,
       serverTime: Date.now(),
       paperUrl: test.paper_url,
       paid,
@@ -52,6 +59,7 @@ export function statusRoutes({ pool, auth }: { pool: Pool; auth: Auth }): Router
         ? {
             id: attempt.id,
             status: attempt.status,
+            startedAt: attempt.key_issued_at?.toISOString() ?? null,
             revision: attempt.revision,
             submittedAt: attempt.submitted_at?.toISOString() ?? null,
             receipt: attempt.receipt,

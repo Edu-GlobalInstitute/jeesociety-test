@@ -25,6 +25,7 @@ interface Status {
   startsAt: number;
   endsAt: number;
   lobbyOpensAt: number;
+  durationMinutes: number;
   paid: boolean;
   /** False while the test is on sale but the exam surface is not open yet. */
   examOpen: boolean;
@@ -310,16 +311,24 @@ export default function Register() {
               You are registered for this test
             </p>
             <p className="prose">
-              Open the waiting room on the device you plan to sit the test on. It checks that
-              your browser can save and send your answers while there is still time to fix
-              anything.
+              You choose when to sit it. Open the test on the device you plan to use — it checks
+              that your browser can save and send your answers before your clock starts, and
+              nothing is running until you press begin.
             </p>
             <dl className="reg__wait">
-              <dt>Waiting room opens</dt>
-              <dd>{new Date(status.lobbyOpensAt).toLocaleString()}</dd>
+              <dt>Open from</dt>
+              <dd>{new Date(status.startsAt).toLocaleString()}</dd>
+              <dt>Closes</dt>
+              <dd>{new Date(status.endsAt).toLocaleString()}</dd>
+              <dt>Your time, once you begin</dt>
+              <dd>{status.durationMinutes} minutes</dd>
             </dl>
+            <p className="prose">
+              Begin at least {status.durationMinutes} minutes before it closes, or you will get
+              only the time that is left. One attempt per student.
+            </p>
             <a className="btn btn--mark reg__pay reg__open" href={examUrl}>
-              Open the waiting room
+              Open the test
             </a>
             <WhatsAppInvite />
           </section>

@@ -140,7 +140,9 @@ describe('runMcqScoring', () => {
 
 describe('runAutoSubmit', () => {
   it('finalises the cohort and closes the test', async () => {
-    const fixture = await seedFixture(db.pool);
+    // A window that is already over: this is the end-of-event job, and it has
+    // nothing to finalise while students still have time on their clocks.
+    const fixture = await seedFixture(db.pool, { startsInMinutes: -200, durationMinutes: 180 });
     for (let i = 0; i < 4; i += 1) await seedStudent(db.pool, fixture.testId);
 
     const result = await runAutoSubmit(fixture.testId, db.pool, log);

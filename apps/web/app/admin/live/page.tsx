@@ -67,8 +67,10 @@ export default function AdminDashboard() {
     setMessage(null);
     const reason = window.prompt(
       next === 'live'
-        ? 'Going live opens the lobby, the paper key and sync for every paid student. Why?'
-        : 'Locking puts every student back on the coming-soon screen. Why?',
+        ? 'Going live lets any paid student begin the paper, at any time until the window '
+          + 'closes. Why?'
+        : 'Locking puts every student back on the coming-soon screen — INCLUDING anyone '
+          + 'currently writing, who will stop being able to sync or submit. Why?',
     );
     if (!reason || reason.trim().length < 3) {
       setMessage('A reason of at least three characters is required. Nothing was changed.');
@@ -164,10 +166,14 @@ export default function AdminDashboard() {
         <h2 style={{ fontSize: '1rem', marginTop: 0 }}>Access</h2>
         <p className="muted" style={{ marginTop: 0 }}>
           {data.test?.status === 'live'
-            ? 'The test is live. Paid students can enter the lobby, open the paper and sync.'
+            ? 'The test is open. Any paid student may begin whenever they like, and each gets '
+              + 'their own clock from the moment they do. Locking it again shuts the paper for '
+              + 'EVERYONE, including students in the middle of writing — their answers are kept, '
+              + 'but they cannot sync or submit until it is unlocked. To end the window without '
+              + 'cutting anyone off, move its closing time instead.'
             : data.test?.status === 'scheduled'
               ? 'The test is on sale and locked. Registration and payment work; every student '
-                + 'sees the coming-soon screen instead of a lobby.'
+                + 'sees the coming-soon screen instead of the paper.'
               : `The test is ${data.test?.status ?? 'unknown'}. The worker owns this status; it `
                 + 'cannot be switched from here.'}
         </p>
@@ -187,7 +193,7 @@ export default function AdminDashboard() {
           </button>
         ) : data.test?.status === 'live' ? (
           <button className="btn btn--ghost" onClick={() => void setTestStatus('scheduled')}>
-            Lock the test again
+            Stop new students starting
           </button>
         ) : null}
       </section>

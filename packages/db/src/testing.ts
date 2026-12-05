@@ -157,8 +157,23 @@ export async function seedFixture(
   const attemptStatus = options.attemptStatus === undefined ? 'in_progress' : options.attemptStatus;
   if (attemptStatus) {
     const attempt = await db.query<{ id: string }>(
-      `INSERT INTO attempts (user_id, test_id, status, key_issued_at)
-            VALUES ($1, $2, $3, CASE WHEN $3 = 'in_progress' THEN now() ELSE NULL END)
+      // A started attempt carries a deadline, exactly as markKeyIssued stamps
+      // one in production: without it the auto-submit sweep -- which asks
+      // "whose deadline has passed" -- would never match a fixture, and every
+      // test of it would pass by finding nothing to do.
+      //
+      // Anchored on the test's own starts_at rather than on now(), so that a
+      // fixture with a window in the past describes a student who sat the
+      // paper in the past rather than one who started a moment ago and whose
+      // clock expired before it began. The latter is not a state the
+      // application can produce, and the CHECK on `attempts` refuses it.
+      `INSERT INTO attempts (user_id, test_id, status, key_issued_at, deadline_at)
+            SELECT $1, $2, $3,
+                   CASE WHEN $3 = 'in_progress' THEN t.starts_at ELSE NULL END,
+                   CASE WHEN $3 = 'in_progress'
+                        THEN LEAST(t.starts_at + make_interval(mins => t.duration_minutes), t.ends_at)
+                        ELSE NULL END
+              FROM tests t WHERE t.id = $2
          RETURNING id`,
       [userId, testId, attemptStatus],
     );
@@ -186,8 +201,13 @@ export async function seedStudent(
     [userId, `${userId}@example.org`],
   );
   const attempt = await db.query<{ id: string }>(
-    `INSERT INTO attempts (user_id, test_id, status, key_issued_at)
-          VALUES ($1, $2, $3, CASE WHEN $3 = 'in_progress' THEN now() ELSE NULL END)
+    `INSERT INTO attempts (user_id, test_id, status, key_issued_at, deadline_at)
+          SELECT $1, $2, $3,
+                 CASE WHEN $3 = 'in_progress' THEN t.starts_at ELSE NULL END,
+                 CASE WHEN $3 = 'in_progress'
+                      THEN LEAST(t.starts_at + make_interval(mins => t.duration_minutes), t.ends_at)
+                      ELSE NULL END
+            FROM tests t WHERE t.id = $2
        RETURNING id`,
     [userId, testId, status],
   );

@@ -20,7 +20,17 @@ import type { Logger } from '../logger.js';
 
 /**
  * The student-facing routes. Four of them, in the order a student meets them:
- * register (lobby), key (start instant), sync (every 90 s), submit (once).
+ * register (admission), key (their start instant), sync (every 90 s), submit
+ * (once).
+ *
+ * The window is ROLLING: it is open for days, and a student sits the paper
+ * whenever they choose inside it. There is no lobby and no shared start. The
+ * consequence that shapes every route below is that `tests.ends_at` is NOT a
+ * student's deadline — it is only the outer bound of the window. Each student
+ * has their own `attempts.deadline_at`, stamped when they open the paper, and
+ * that is what sync and submit are checked against. Reading ends_at here
+ * instead would hand a student who started at 11pm on the last day a clock
+ * that expired three days ago.
  *
  * Every one whitelists its response. There is no res.json(row) in this file —
  * a `tests` row carries `paper_key` and `answer_key`, and one careless
@@ -87,16 +97,28 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
     requireExamOpen(test);
 
     const now = Date.now();
-    if (now < test.lobby_opens_at.getTime()) {
+    if (now < test.starts_at.getTime()) {
       throw forbidden(
-        'lobby_closed',
-        `The lobby opens at ${test.lobby_opens_at.toISOString()}.`,
+        'window_not_open',
+        `This test opens at ${test.starts_at.toISOString()}.`,
       );
     }
-    // The cutoff is here and nowhere else. A student who registers in time but
-    // whose key request is slow still gets in.
-    if (now >= test.starts_at.getTime()) {
-      throw forbidden('registration_closed', 'Registration closed when the test began.');
+    // The only cutoff left. It used to be `starts_at`, which cost a student the
+    // whole paper for arriving thirty minutes late; now a student is refused
+    // only once the window itself is over.
+    if (now >= test.ends_at.getTime()) {
+      throw forbidden('window_closed', 'This test has closed.');
+    }
+    // One sitting per student, enforced here and by UNIQUE (user_id, test_id).
+    // The unique row alone is not enough: without this check a student who has
+    // already submitted would re-register onto their OWN finished attempt and
+    // be sent to a paper they may not reopen. They are told plainly instead.
+    const existing = await attempts.getAttemptForUser(me.id, test.id, pool);
+    if (existing?.submitted_at) {
+      throw forbidden(
+        'already_submitted',
+        'You have already sat this test. Each student may attempt it once.',
+      );
     }
     // Mock tests are free and open to any signed-in student; the scholarship
     // test is the paid one. The flag is read rather than `kind` so that a free
@@ -119,7 +141,7 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
   });
 
   /* ---------------------------------------------------------------------- */
-  /* GET /attempt/key — the paper key, not one millisecond before starts_at. */
+  /* GET /attempt/key — the paper key, and the student's clock starts here.   */
   /* ---------------------------------------------------------------------- */
   router.get('/key', user, async (req, res) => {
     const me = currentUser(req);
@@ -131,9 +153,9 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
     if (now < test.starts_at.getTime()) {
       // Time is checked against the database clock, not the client's. A client
       // whose clock runs fast asks early and is told to wait.
-      throw forbidden('not_started', 'The test has not started yet.');
+      throw forbidden('not_started', 'This test has not opened yet.');
     }
-    if (now > test.ends_at.getTime() + SERVER_TIMING.submitGraceMs) {
+    if (now >= test.ends_at.getTime()) {
       throw forbidden('test_over', 'The test window has closed.');
     }
 
@@ -151,13 +173,26 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
     const key = await tests.readPaperKeyForRelease(test.id, pool);
     if (!key) throw notFound('no_key', 'The paper is not ready. Contact an invigilator.');
 
-    await attempts.markKeyIssued(attempt.id, pool);
-    log.info({ attemptId: attempt.id }, 'paper key released');
+    // This is the instant the student's clock starts, and the returned row
+    // carries the deadline it was stamped with. A second call returns the SAME
+    // deadline — COALESCE in the statement — so reopening the paper after a
+    // crash resumes the original clock rather than restarting it.
+    const started = await attempts.markKeyIssued(attempt.id, pool);
+    if (!started?.deadline_at) {
+      throw notFound('no_attempt', 'Could not start the attempt.');
+    }
+    log.info(
+      { attemptId: attempt.id, deadlineAt: started.deadline_at.toISOString() },
+      'paper key released',
+    );
 
     res.json({
       key,
       attemptId: attempt.id,
-      endsAt: test.ends_at.getTime(),
+      // This student's deadline, never the window's end. For someone starting
+      // near the close these differ by minutes, and the exam app renders the
+      // timer straight from it.
+      endsAt: started.deadline_at.getTime(),
       serverTime: Date.now(),
     });
   });
@@ -172,8 +207,25 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
     const test = await tests.getCurrentTest(pool);
     if (!test) throw notFound('no_test', 'There is no scheduled test.');
     requireExamOpen(test);
-    if (Date.now() > test.ends_at.getTime()) {
-      throw forbidden('window_closed', 'The test window has closed.');
+
+    /*
+     * Checked against this student's own clock. `syncAttempt` below is already
+     * scoped to the user, so reading the deadline from their attempt costs the
+     * hot path one indexed lookup and removes any need to trust the client's
+     * idea of what time it is.
+     *
+     * An attempt with no deadline has not opened the paper yet, and that is a
+     * legitimate caller rather than an error: the instructions page sends a
+     * real sync round trip as one of its device checks, precisely so that a
+     * student finds out their network is broken BEFORE their clock starts.
+     * Refusing it there would have failed that check for every student. Such a
+     * sync is bounded by the window instead, which is the only clock that
+     * applies to someone who has not begun.
+     */
+    const attempt = await attempts.getAttemptForUser(me.id, test.id, pool);
+    const deadline = attempt?.deadline_at?.getTime() ?? test.ends_at.getTime();
+    if (Date.now() > deadline) {
+      throw forbidden('window_closed', 'Your time has run out.');
     }
 
     const answers: AnswerMap = body.answers;
@@ -223,8 +275,13 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
     requireExamOpen(test, { allowPast: true });
 
     // The client spreads its submission across 45 s of jitter and then retries
-    // with backoff, so the window here is deliberately wider than the test's.
-    if (Date.now() > test.ends_at.getTime() + SERVER_TIMING.submitGraceMs) {
+    // with backoff, so the window here is deliberately wider than the student's
+    // own deadline — and it is their deadline, not the test's, for the same
+    // reason as sync. The grace matches the auto-submit sweep's, so an attempt
+    // is never finalised by the sweep while its own submit is still in flight.
+    const own = await attempts.getAttemptForUser(me.id, test.id, pool);
+    const deadline = own?.deadline_at?.getTime() ?? test.ends_at.getTime();
+    if (Date.now() > deadline + SERVER_TIMING.submitGraceMs) {
       throw forbidden(
         'window_closed',
         'The submission window has closed. Your answers were finalised automatically.',
@@ -279,7 +336,10 @@ export function attemptRoutes({ pool, auth, log }: AttemptRouteDeps): Router {
       submittedAt: attempt.submitted_at?.toISOString() ?? null,
       receipt: attempt.receipt,
       serverTime: Date.now(),
-      endsAt: test.ends_at.getTime(),
+      // Their clock, which is what a resumed client must count down to. Falls
+      // back to the window for an attempt that has not opened the paper yet
+      // and so has no deadline stamped.
+      endsAt: (attempt.deadline_at ?? test.ends_at).getTime(),
     });
   });
 
