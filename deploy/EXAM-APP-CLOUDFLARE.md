@@ -1,215 +1,192 @@
-# Deploying the exam app to Cloudflare Pages
+# The exam client on Cloudflare Pages
 
-The exam app (`apps/exam`) is the test interface itself: the lobby, the paper,
-the timer and the answer sync. It is a static Vite + React SPA, so Pages serves
-files and nothing runs on a server here.
+The exam client is served from the public site at **`/exam`**, not from a
+domain of its own. One Cloudflare Pages project (`jee-web`) builds and serves
+both.
 
-**Read §1 before doing anything.** The custom domain is not cosmetic on this
-project — get it wrong and students sign in, reach the lobby, and are thrown
-out with no visible reason.
+That is not a packaging convenience. It is what makes sign-in work.
 
 ---
 
-## 1. The one decision that matters: the domain
+## Why one origin
 
-The session is a cookie. The API issues it `SameSite=Lax`, and the exam app
-calls the API with `credentials: 'include'`, so **the browser only sends that
-cookie when the exam app and the API are on the same registrable domain.**
+The session is a cookie. The API issues it `SameSite=Lax`, and the exam client
+calls the API with `credentials: 'include'` — so the browser sends it only
+when the exam client and the site are the same site.
 
-| Exam app origin | API origin | Cookie sent? | Result |
-| --- | --- | --- | --- |
-| `exam.jeesociety.in` | `api.jeesociety.in` | **yes** | works |
-| `exam.jeesociety.in` | `test.jeesociety.in/api` | **yes** | works |
-| `jee-exam.pages.dev` | `api.jeesociety.in` | **no** | **every student locked out** |
+| Exam client at | Cookie sent? | Result |
+| --- | --- | --- |
+| `test.jeesociety.in/exam` | **yes** | works |
+| `exam.jeesociety.in` | yes (subdomain) | works, but needs a second CORS entry, DNS and a certificate |
+| `jee-exam.pages.dev` | **no** | **every student locked out** |
 
-`jee-exam.pages.dev` and `jeesociety.in` are different registrable domains, so
-a Lax cookie is not sent between them. Pages gives every project a
-`*.pages.dev` URL automatically and it is tempting to test on it. On this
-project that URL **cannot work for a signed-in student** and the failure looks
-like a server fault rather than a configuration one: `GET /test/status` returns
-401, the app decides the student is signed out, and sends them to the public
-site to log in again — where they already are logged in.
+The third row is the trap. Pages hands every project a `*.pages.dev` URL and
+it is the obvious thing to test on. On this project a student there signs in
+successfully, and the very next request arrives with no cookie: the app reads
+the 401 as "not signed in" and bounces them to the site they are *already*
+signed in to. Nothing in any log says a cookie was never sent.
 
-So: **add the custom domain before you tell a single student the link.** The
-`*.pages.dev` URL is useful only for checking that the page renders.
+Serving from `/exam` removes the whole class of failure — no second origin, no
+CORS entry, no certificate, and no Safari-specific cookie behaviour to get
+wrong.
 
-> Why Lax and not None: `SameSite=None` would permit any origin, including
-> `pages.dev`, but Safari's ITP declines to store such cookies in some
-> configurations and it reopens the CSRF exposure Lax closes. The project moved
-> to Lax deliberately (see the comment in `apps/api/src/auth.ts`). Matching the
-> domains is the correct fix, not loosening the cookie.
+> Loosening the cookie to `SameSite=None` would also "fix" `pages.dev`, and is
+> the wrong trade: Safari's ITP declines to store such cookies in some
+> configurations, and it reopens the CSRF exposure Lax closes. See the comment
+> in `apps/api/src/auth.ts`.
 
 ---
 
-## 2. Create the Pages project
+## What a student does
 
-Cloudflare dashboard → **Workers & Pages** → **Create** → **Pages** →
-**Connect to Git** → pick `Edu-GlobalInstitute/jeesociety-test`.
+1. Signs in at `test.jeesociety.in`
+2. Lands on `/register`, which shows the test with its window, their own
+   duration, and an **Open the test** button
+3. The button goes to `/exam` — same origin, cookie travels, no second sign-in
+4. The lobby checks the device, they press begin, their clock starts
 
-Then set, exactly:
+All of that already exists in the code. The only thing this setup changes is
+where the button points.
+
+---
+
+## How the build works
+
+`apps/web`'s `build` script runs `next build`, then
+`scripts/bundle-exam.mjs`, which builds the exam client and copies it into
+`out/exam/`.
+
+```
+apps/web/out/
+├── index.html              the site
+├── register/               the dashboard, with "Open the test"
+├── _next/                  Next's assets
+├── _redirects              SPA rule for /exam/*
+└── exam/
+    ├── index.html          the exam client
+    └── assets/             its assets, referenced as /exam/assets/...
+```
+
+Three details that each fail quietly if changed:
+
+- **`base: '/exam/'`** in `apps/exam/vite.config.ts`. Without it Vite emits
+  `/assets/...`, which resolves against the site root where only `/_next`
+  lives — the page loads and every script 404s, which looks like a blank
+  screen rather than a build mistake. `bundle-exam.mjs` checks for this and
+  fails the build rather than shipping it.
+- **`/exam/* → /exam/index.html 200`** in `apps/web/public/_redirects`.
+  Cloudflare reads `_redirects` from the build output root only, so the exam's
+  own copy (which lands at `out/exam/_redirects`) is ignored. This is what
+  lets a student survive a reload mid-paper: without it the CDN answers 404,
+  the app never boots, and the resume-from-IndexedDB path never runs.
+- **`bundle-exam.mjs` spawns `npx tsc -b && npx vite build`** rather than
+  chaining `pnpm --filter`. A script run *by* pnpm does not reliably have pnpm
+  on PATH — that form failed on Windows, and Cloudflare invokes pnpm through
+  npx, so it is not on PATH there either.
+
+---
+
+## Cloudflare settings
+
+Only the `jee-web` project. **There is no `jee-exam` project** — if one exists
+from an earlier attempt, delete it so nobody deploys to a URL that cannot work.
 
 | Field | Value |
 | --- | --- |
-| Project name | `jee-exam` |
+| Project name | `jee-web` |
 | Production branch | `main` |
 | Framework preset | **None** |
-| Build command | `npx --yes pnpm@9.15.4 install --frozen-lockfile && npx --yes pnpm@9.15.4 --filter @jee/exam build` |
-| Build output directory | `apps/exam/dist` |
-| Root directory | *(leave blank — the repo root)* |
+| Build command | `npx --yes pnpm@9.15.4 install --frozen-lockfile && npx --yes pnpm@9.15.4 --filter @jee/web build` |
+| Build output directory | `apps/web/out` |
+| Root directory | *(blank — the repo root)* |
 
-Three of these are easy to get wrong:
+Root directory must stay blank: this is a pnpm workspace and the build needs
+the root for `@jee/shared` to resolve. Preset must be None, or Cloudflare
+substitutes its own guess at the output directory.
 
-- **Root directory stays blank.** This is a pnpm workspace; the build has to run
-  from the repo root so `@jee/shared` resolves. Setting it to `apps/exam`
-  breaks the install.
-- **Framework preset is None.** Picking Vite makes Cloudflare guess its own
-  build command and output directory, and it guesses `dist` at the repo root,
-  which does not exist.
-- **`--frozen-lockfile`** makes a drifted lockfile a build failure instead of a
-  silent version change on the machine that serves your exam.
-
----
-
-## 3. Environment variables
-
-Settings → **Environment variables** → **Production**. Add both:
+### Environment variables (Production)
 
 | Variable | Value |
 | --- | --- |
+| `NODE_VERSION` | `20` |
 | `VITE_API_URL` | `https://api.jeesociety.in` |
 | `VITE_WEB_URL` | `https://test.jeesociety.in` |
-| `NODE_VERSION` | `20` |
 
-`VITE_API_URL` is where the exam app sends every request. `VITE_WEB_URL` is
-where it sends a student who is not signed in, and where "back to your
-registration" points.
+**Leave `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_EXAM_URL` unset.** A production
+build defaults them to `/api` and `/exam`, and refuses a cross-origin value
+with a warning in the build log — a variable left over from the two-domain
+setup would otherwise silently reinstate the cookie bug, and the difference
+would live between the repository and the running site.
 
-Two things about Vite variables that differ from a server:
-
-1. **They are baked into the JavaScript at build time**, not read at runtime.
-   Changing one in the dashboard does nothing until you redeploy.
-2. **They are public.** Anything named `VITE_*` ships to the browser in plain
-   text. Never put a secret in one.
-
-If you leave them unset the app falls back to `http://localhost:3000` and
-`http://localhost:3001`, which on a deployed site means every request fails
-with a connection error.
+`VITE_*` variables are baked in at build time and are public. Changing one
+does nothing until a redeploy, and a secret in one ships to the browser.
 
 ---
 
-## 4. Custom domain
+## Verify, in this order
 
-Pages → `jee-exam` → **Custom domains** → **Set up a domain** →
-`exam.jeesociety.in`.
+Each step isolates one layer; the later ones cannot be diagnosed if an earlier
+one is broken.
 
-Cloudflare adds the DNS record itself if `jeesociety.in` is on your account.
-Wait for the certificate to be issued (usually a minute or two, occasionally
-fifteen) before testing — an HTTPS error here is normally just TLS not ready
-yet, not a misconfiguration.
+**1. The exam client is served.**
+```
+curl -sI https://test.jeesociety.in/exam | head -3
+```
+Expect `200` and `content-type: text/html`.
+
+**2. Its assets resolve.** Take a path from the HTML and request it:
+```
+curl -s https://test.jeesociety.in/exam | grep -o 'src="[^"]*"'
+curl -sI https://test.jeesociety.in/exam/assets/<the-file>.js | head -2
+```
+Expect `200` and `javascript`. A 404 here means the `base` is wrong.
+
+**3. Deep links boot the SPA** — what a reload mid-paper does:
+```
+curl -sI https://test.jeesociety.in/exam/anything | head -2
+```
+Expect `200`, not `404`.
+
+**4. The site still works** — the exam must not have shadowed it:
+```
+curl -sI https://test.jeesociety.in/register/ | head -2
+```
+
+**5. A real student, in a real browser.** Sign in, open the dashboard, click
+**Open the test**. You should reach the lobby without signing in again. Open
+DevTools → Network first and confirm the `Cookie` header is present on
+`/api/test/status`.
+
+Do step 5 in **Safari as well as Chrome**. Safari is strictest about cookies
+and is where this project's cookie problems have surfaced twice.
 
 ---
 
-## 5. Let the API accept the new origin
+## Before students arrive
 
-This is a change on **Render**, not Cloudflare, and the exam app does not work
-without it. The API refuses credentialed requests from any origin not in its
-allowlist.
-
-Render → `jee-api` → **Environment** → edit `CORS_ORIGINS` so it contains both
-origins, comma-separated, **no trailing slashes and no spaces**:
-
-```
-https://test.jeesociety.in,https://exam.jeesociety.in
-```
-
-Also set, if it is not already:
-
-```
-NEXT_PUBLIC_EXAM_URL=https://exam.jeesociety.in
-```
-
-Then **Manual Deploy** on `jee-api`. `CORS_ORIGINS` is read at boot, so the
-variable alone changes nothing until the service restarts.
-
-A mismatch here fails in a specific and recognisable way: the browser console
-says *"No 'Access-Control-Allow-Origin' header is present"*, and the exam app
-shows a connection error. A trailing slash is the usual cause —
-`https://exam.jeesociety.in/` does not match `https://exam.jeesociety.in`.
-
----
-
-## 6. Deploy
-
-The first deploy starts on its own when you create the project. After that,
-pushing to `main` triggers one — but **confirm that is actually happening**: an
-earlier deploy on this account was recorded as *"Manually deployed by you via
-Dashboard"*, which means auto-deploy may be off. If so, use
-**Deployments → Create deployment** after each push.
-
----
-
-## 7. Verify, in this order
-
-Do not skip to the student test. Each of these isolates one layer, and the
-later ones are impossible to diagnose if an earlier one is broken.
-
-**7a. The page is served.**
-```
-curl -sI https://exam.jeesociety.in/ | head -3
-```
-Expect `HTTP/2 200` and `content-type: text/html`.
-
-**7b. Deep links boot the SPA.** This is what a refresh mid-exam does.
-```
-curl -sI https://exam.jeesociety.in/some/deep/path | head -3
-```
-Expect `200`, not `404`. If it 404s, `apps/exam/public/_redirects` did not make
-it into `dist/` — check the build log.
-
-**7c. The API answers the exam's origin.**
-```
-curl -sI -H "Origin: https://exam.jeesociety.in" https://api.jeesociety.in/health | grep -i access-control-allow
-```
-Expect `access-control-allow-origin: https://exam.jeesociety.in` and
-`access-control-allow-credentials: true`. Nothing back means §5 is not done or
-the API has not restarted.
-
-**7d. A real student, in a real browser.** Sign in on
-`https://test.jeesociety.in`, then open `https://exam.jeesociety.in`. You
-should reach the lobby, not a sign-in redirect. **Open DevTools → Network
-before you start**, and on the `/test/status` request check that the
-**Cookie** header is present. If it is missing, §1 is wrong — the domains do
-not match.
-
-Do this last check on **Safari as well as Chrome**. Safari is strictest about
-cookies and is where this project's cookie problems have surfaced first.
-
----
-
-## 8. Before students arrive
-
-- [ ] `pnpm migrate` has run against Neon — the API reads `attempts.deadline_at`
-      and returns 500 on every attempt route until migration 013 is applied
-- [ ] `jee-api` redeployed after the `CORS_ORIGINS` change
-- [ ] `jee-worker` is running, not crash-looping — it finalises a student whose
+- [ ] `pnpm migrate` has run against Neon — the API reads
+      `attempts.deadline_at` and 500s on every attempt route until migration
+      013 is applied
+- [ ] `jee-api` redeployed, with `CORS_ORIGINS` containing
+      `https://test.jeesociety.in` (no trailing slash)
+- [ ] `jee-worker` running, not crash-looping — it finalises a student whose
       own clock runs out, which on a multi-day window is not a post-event job
-- [ ] The test row is `status = 'live'` with a paper published
-      (run `deploy/diagnose-paper-access.sql`)
+- [ ] The test row is `status = 'live'` with a paper published — run
+      `deploy/diagnose-paper-access.sql`
 - [ ] You have published a **last start time**, not just a closing time: a
-      student starting later than `ends_at − duration_minutes` is clipped at
+      student beginning later than `ends_at − duration_minutes` is clipped at
       the window close and gets less than the full paper
 
 ---
 
-## Failures and what they actually mean
+## Failures and what they mean
 
 | What you see | Cause |
 | --- | --- |
+| `/exam` loads blank, console 404s on JS | `base` is not `/exam/` — rebuild |
+| 404 on refresh mid-exam | `_redirects` missing from `apps/web/public/` |
 | Build fails, `@jee/shared` not found | Root directory is set; clear it |
-| Build fails on install | Framework preset is not None, or `--frozen-lockfile` hit a drifted lockfile |
-| Page loads, every request fails | `VITE_API_URL` unset — it is calling `localhost:3000` |
-| 404 on refresh mid-exam | `_redirects` missing from `apps/exam/public/` |
-| "No Access-Control-Allow-Origin" | `CORS_ORIGINS` missing the exam origin, has a trailing slash, or the API was not redeployed |
-| Signed in on the site, signed out in the exam | **The domains do not match** — see §1. Almost always `*.pages.dev` |
-| Works in Chrome, not Safari | Also §1. Safari enforces cookie rules the others are lenient about |
-| Changed a variable, nothing happened | `VITE_*` is baked in at build time; redeploy |
+| Build fails: "not based at /exam/" | The guard in `bundle-exam.mjs` did its job — check `VITE_BASE` |
+| Signed in on the site, signed out in the exam | The exam is being served from another origin — check the button's target |
+| Works in Chrome, not Safari | Same cause. Safari enforces what the others are lenient about |
+| Changed a variable, nothing happened | `VITE_*`/`NEXT_PUBLIC_*` are baked in at build time; redeploy |

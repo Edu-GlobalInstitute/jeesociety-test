@@ -51,7 +51,35 @@ const nextConfig = {
       );
       return '/api';
     })(),
-    NEXT_PUBLIC_EXAM_URL: process.env.NEXT_PUBLIC_EXAM_URL ?? 'http://localhost:5173',
+    /*
+     * The exam client, served from this same site at /exam.
+     *
+     * One origin, deliberately. The session is a cookie issued SameSite=Lax,
+     * so a student who signed in here only carries it into the exam while the
+     * two are the same site -- a separate host would have to be a subdomain of
+     * this one, and a *.pages.dev URL never qualifies. Same origin also means
+     * no second CORS entry and no Safari-specific cookie behaviour to get
+     * wrong.
+     *
+     * A production build refuses a cross-origin value for the same reason
+     * NEXT_PUBLIC_API_URL does: a variable left in the Cloudflare dashboard
+     * from the two-domain setup would silently reinstate the bug, and the
+     * difference would live between the repository and the running site.
+     */
+    NEXT_PUBLIC_EXAM_URL: (() => {
+      const configured = process.env.NEXT_PUBLIC_EXAM_URL;
+      if (!configured) {
+        return process.env.NODE_ENV === 'production' ? '/exam' : 'http://localhost:5173';
+      }
+      if (configured.startsWith('/')) return configured;
+      if (process.env.NODE_ENV !== 'production') return configured;
+      console.warn(
+        `  NEXT_PUBLIC_EXAM_URL="${configured}" ignored: the exam client is served`
+          + ' from this site at /exam, and a separate origin does not receive the'
+          + ' SameSite=Lax session cookie. Using "/exam".',
+      );
+      return '/exam';
+    })(),
   },
 };
 

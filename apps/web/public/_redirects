@@ -1,0 +1,28 @@
+# Cloudflare Pages routing for the combined site.
+#
+# Cloudflare reads this file from the BUILD OUTPUT ROOT only. The exam app
+# ships its own public/_redirects, which ends up at out/exam/_redirects and is
+# ignored -- so the exam's SPA rule has to be stated here or it does not exist.
+#
+# Order matters: the first matching rule wins, and these are deliberately
+# narrow-to-broad.
+
+# The exam client is a single-page app. Every path under /exam must return its
+# index.html with a 200, not a redirect, so the app's own router handles the
+# URL.
+#
+# This is the rule that decides whether a student survives a reload. A browser
+# that reloads the tab mid-paper -- a crash, a low-memory kill on a phone, or
+# simply pulling to refresh -- asks the CDN for the deep URL. Without this it
+# gets a 404 page, the app never boots, and the resume path that restores their
+# answers from IndexedDB never runs. The student sees their paper replaced by
+# "not found" with the clock still going.
+#
+# /exam itself is excluded from the wildcard by being matched first: it is a
+# real file (out/exam/index.html) and Pages serves it directly.
+/exam/*    /exam/index.html    200
+
+# Nothing else is rewritten. The Next.js export writes a real directory and
+# index.html per route (trailingSlash: true), so Pages resolves those itself,
+# and /api/* is handled by functions/api/[[path]].js before redirects are
+# considered. A catch-all here would shadow both.
