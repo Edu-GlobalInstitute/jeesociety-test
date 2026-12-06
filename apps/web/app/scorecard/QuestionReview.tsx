@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from 'react';
 import katex from 'katex';
-import { parseSegments } from '@jee/shared';
+import { figureSrc, parseSegments } from '@jee/shared';
+import { API_BASE } from '../../lib/api';
 
 /**
  * The question-by-question review, shown once results are released.
@@ -77,7 +78,13 @@ function RichText({ body }: { body: string }) {
 function Figure({ url, label }: { url: string; label: string }) {
   return (
     <figure className="rv__figure">
-      <img className="rv__img" src={url} alt={label} loading="lazy" decoding="async" />
+      <img
+        className="rv__img"
+        src={figureSrc(url, API_BASE)}
+        alt={label}
+        loading="lazy"
+        decoding="async"
+      />
     </figure>
   );
 }

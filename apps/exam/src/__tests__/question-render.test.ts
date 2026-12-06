@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Question } from '@jee/shared';
 import { QuestionView } from '../components/QuestionView.js';
+import { BASE } from '../lib/api.js';
 
 /**
  * What a student actually sees on the page.
@@ -45,10 +46,28 @@ function scq(overrides: Partial<Extract<Question, { kind: 'scq' }>> = {}): Quest
 }
 
 describe('figures', () => {
-  it('draws a question figure as an image', () => {
+  /*
+   * The src must be resolved against the API base, not emitted bare.
+   *
+   * A stored imageUrl is a path on the API's origin. Put into an <img>
+   * unchanged it resolves against the origin serving the exam -- which in
+   * production is the site, where /papers/images does not exist -- and every
+   * figure in the paper is a broken image. It is silent: the request never
+   * reaches the API, so no server log shows it.
+   *
+   * BASE is http://localhost:3000 under vitest, which is what a dev server
+   * would use; in production the guard in lib/api.ts makes it /api.
+   */
+  it('draws a question figure as an image, resolved against the API base', () => {
     const html = render(scq({ imageUrl: '/papers/images/abc123' }));
     expect(html).toContain('<img');
-    expect(html).toContain('src="/papers/images/abc123"');
+    expect(html).toContain(`src="${BASE}/papers/images/abc123"`);
+  });
+
+  it('never emits a bare API path as a figure src', () => {
+    // The shape of the bug: src="/papers/images/..." with no origin in front.
+    const html = render(scq({ imageUrl: '/papers/images/abc123' }));
+    expect(html).not.toContain('src="/papers/images/abc123"');
   });
 
   it('gives the figure alt text naming the question', () => {
@@ -65,7 +84,7 @@ describe('figures', () => {
         ],
       }),
     );
-    expect(html).toContain('src="/papers/images/opta"');
+    expect(html).toContain(`src="${BASE}/papers/images/opta"`);
     expect(html).toMatch(/alt="Option A"/);
   });
 

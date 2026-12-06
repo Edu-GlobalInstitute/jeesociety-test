@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import katex from 'katex';
-import { parseSegments } from '@jee/shared';
+import { figureSrc, parseSegments } from '@jee/shared';
+import { BASE } from '../lib/api.js';
 
 /**
  * Drawing question content: prose with inline maths, and figures.
@@ -82,7 +83,13 @@ export interface FigureProps {
 export function Figure({ url, label }: FigureProps) {
   return (
     <figure className="figure">
-      <img className="figure__img" src={url} alt={label} loading="eager" decoding="async" />
+      <img
+        className="figure__img"
+        src={figureSrc(url, BASE)}
+        alt={label}
+        loading="eager"
+        decoding="async"
+      />
     </figure>
   );
 }

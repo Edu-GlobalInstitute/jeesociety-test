@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { QuestionReview, type ReviewQuestion } from '../app/scorecard/QuestionReview';
+import { API_BASE } from '../lib/api';
 
 /**
  * The question-by-question review on the scorecard.
@@ -114,14 +115,17 @@ describe('content', () => {
 
   it('draws a question figure', () => {
     const html = markup([question({ imageUrl: '/papers/images/abc' })]);
-    expect(html).toContain('src="/papers/images/abc"');
+    // Resolved against the API base: a bare path resolves against the site,
+    // where /papers/images does not exist, and the figure is a broken image.
+    expect(html).toContain(`src="${API_BASE}/papers/images/abc"`);
+    expect(html).not.toContain('src="/papers/images/abc"');
   });
 
   it('draws a figure on an option that has one', () => {
     const html = markup([
       question({ options: [{ key: 'A', body: '', imageUrl: '/papers/images/opta' }] }),
     ]);
-    expect(html).toContain('src="/papers/images/opta"');
+    expect(html).toContain(`src="${API_BASE}/papers/images/opta"`);
   });
 
   it('offers a solution only where there is one', () => {
@@ -180,7 +184,8 @@ describe('opening a solution', () => {
     const solution = node.querySelector('.rv__solution');
     expect(solution).not.toBeNull();
     expect(solution!.querySelector('.katex')).not.toBeNull();
-    expect(solution!.querySelector('img')?.getAttribute('src')).toBe('/papers/images/sol');
+    expect(solution!.querySelector('img')?.getAttribute('src'))
+      .toBe(`${API_BASE}/papers/images/sol`);
 
     clickText(node, 'Hide solution');
     expect(node.querySelector('.rv__solution')).toBeNull();

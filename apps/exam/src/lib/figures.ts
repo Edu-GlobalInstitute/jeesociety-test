@@ -1,3 +1,6 @@
+import { figureSrc } from '@jee/shared';
+import { BASE } from './api.js';
+
 /**
  * Figure warming.
  *
@@ -18,8 +21,8 @@ const CONCURRENCY = 3;
 
 async function warm(url: string): Promise<void> {
   try {
-    // `no-cors` would give an opaque response that still populates the cache,
-    // but these are same-origin, so a normal GET is both simpler and verifiable.
+    // Same origin as the API calls (in production, this site's /api proxy),
+    // so a normal GET is both simpler and verifiable than a no-cors fetch.
     await fetch(url, { cache: 'force-cache', credentials: 'omit' });
   } catch {
     // Swallowed by design. The <img> will try again when it is rendered.
@@ -29,7 +32,12 @@ async function warm(url: string): Promise<void> {
 export async function preloadFigures(urls: readonly string[]): Promise<void> {
   if (urls.length === 0) return;
 
-  const queue = [...urls];
+  // Resolved here, not by the caller: a warm against the raw stored path would
+  // fetch this site's 404 page and fail invisibly.
+  const queue = urls
+    .map((url) => figureSrc(url, BASE))
+    .filter((url): url is string => Boolean(url));
+  if (queue.length === 0) return;
   const workers = Array.from({ length: Math.min(CONCURRENCY, queue.length) }, async () => {
     for (;;) {
       const next = queue.shift();

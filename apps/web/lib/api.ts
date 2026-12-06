@@ -6,6 +6,16 @@
 
 const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3000';
 
+/**
+ * The same base, for things that are not fetches.
+ *
+ * A question's imageUrl is a path on the API's origin, so an <img> rendering
+ * one has to resolve it against this value exactly as a fetch would. Exported
+ * rather than re-read from the environment at each call site, so the two can
+ * never drift apart.
+ */
+export const API_BASE = BASE;
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,

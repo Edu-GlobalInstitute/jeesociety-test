@@ -1,5 +1,5 @@
 import { readdir, readFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -37,6 +37,20 @@ async function sourceFiles(...roots: string[]): Promise<string[]> {
   return out;
 }
 
+/**
+ * A repo-relative path with forward slashes, on every platform.
+ *
+ * node:path's relative() returns native separators, so on Windows this
+ * compared "packages\db\src\queries\tests.ts" against the forward-slash
+ * literal these tests assert on, and the answer-key isolation check failed on
+ * a developer machine while passing in CI. A security invariant that cries
+ * wolf locally is one people learn to skip past, which is worse than not
+ * having it.
+ */
+function repoPath(file: string): string {
+  return relative(repoRoot, file).split(sep).join('/');
+}
+
 /** Strips comments, so prose about a rule is not mistaken for breaking it. */
 function stripComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -49,7 +63,7 @@ describe('answer key isolation', () => {
 
     for (const file of files) {
       const code = stripComments(await readFile(file, 'utf8'));
-      if (/select\s+\*/i.test(code)) offenders.push(relative(repoRoot, file));
+      if (/select\s+\*/i.test(code)) offenders.push(repoPath(file));
     }
 
     // A SELECT * on `tests` pulls paper_key and answer_key into a row object,
@@ -66,7 +80,7 @@ describe('answer key isolation', () => {
       // A read is a SELECT naming the column; the writes in the seed and the
       // paper builder are not reads and are not in these directories.
       if (/select[^;]*\b(paper_key|answer_key)\b/is.test(code)) {
-        readers.push(relative(repoRoot, file));
+        readers.push(repoPath(file));
       }
     }
 
@@ -92,7 +106,7 @@ describe('answer key isolation', () => {
       for (const match of code.matchAll(/res\.json\(\s*([A-Za-z_$][\w$]*)\s*\)/g)) {
         // Only an object literal, a pick() or an explicitly built value is
         // allowed — never a row straight out of a query.
-        offenders.push(`${relative(repoRoot, file)}: res.json(${match[1]})`);
+        offenders.push(`${repoPath(file)}: res.json(${match[1]})`);
       }
     }
 
@@ -144,7 +158,7 @@ describe('the paper is machine-marked, with no model in the loop', () => {
     for (const file of files) {
       const code = stripComments(await readFile(file, 'utf8'));
       if (/@anthropic-ai|anthropic\.com|generativelanguage|openai|\bRubricObservation\b/i.test(code)) {
-        offenders.push(relative(repoRoot, file));
+        offenders.push(repoPath(file));
       }
     }
 

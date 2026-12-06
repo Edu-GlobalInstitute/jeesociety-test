@@ -55,7 +55,15 @@ function apiBase(): string {
   return '/api';
 }
 
-const BASE = apiBase();
+/**
+ * Exported because figures need it too.
+ *
+ * A question's imageUrl is a path on the API's origin, so an <img> has to be
+ * given the same base these fetches use. Taking it from here rather than
+ * reading the env var again means the two can never disagree -- and the guard
+ * above is applied once, in one place.
+ */
+export const BASE = apiBase();
 
 export class ApiError extends Error {
   constructor(
