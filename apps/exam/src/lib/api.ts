@@ -14,7 +14,48 @@ import {
  * than as undefined propagating into the exam UI.
  */
 
-const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:3000';
+/**
+ * Where the API lives, from this client's point of view.
+ *
+ * In production: `/api` on whatever origin served this page, which is the
+ * site's proxy to the API (functions/api/[[path]].js). NOT the API's own host.
+ *
+ * This is the whole sign-in story and it is worth stating plainly. The session
+ * is a cookie issued `SameSite=Lax`. A Lax cookie is never attached to a
+ * cross-site fetch -- `credentials: 'include'` does not override that, and no
+ * amount of CORS on the server side changes it, because the browser decides
+ * before the request leaves. Point this at https://api.jeesociety.in while the
+ * page is served from test.jeesociety.in and every call arrives with no
+ * session: the student signs in on the site, clicks through to the paper, and
+ * the exam app shows them "Sign in to reach your test". Signing in again lands
+ * them back in the same place, because they were signed in the whole time.
+ *
+ * That is exactly what happened in production, and nothing in any log says a
+ * cookie was never sent -- the API answers a perfectly correct 401.
+ *
+ * So a production build refuses a cross-origin value rather than honouring it,
+ * the same way the web app refuses NEXT_PUBLIC_API_URL. A VITE_API_URL left in
+ * the Cloudflare dashboard would otherwise reinstate the bug silently, and the
+ * difference would live between the repository and the running site.
+ *
+ * Development is exempt: there is no proxy in front of `vite dev`, and both
+ * origins are the developer's own machine.
+ */
+function apiBase(): string {
+  const configured = import.meta.env.VITE_API_URL;
+  if (!configured) return import.meta.env.PROD ? '/api' : 'http://localhost:3000';
+  // A relative base is same-origin by construction, so it is always honoured.
+  if (configured.startsWith('/')) return configured;
+  if (!import.meta.env.PROD) return configured;
+  console.warn(
+    `VITE_API_URL="${configured}" ignored: the exam client must call the API on its own `
+      + 'origin, or the SameSite=Lax session cookie is not sent and every student appears '
+      + 'signed out. Using "/api".',
+  );
+  return '/api';
+}
+
+const BASE = apiBase();
 
 export class ApiError extends Error {
   constructor(
