@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "NEXT_DIST_DIR=.next-dev NEXT_PUBLIC_API_URL=http://localhost:3000 next dev -p 3001",
-    "build": "next build && node scripts/bundle-exam.mjs",
+    "build": "node scripts/build-deps.mjs && next build && node scripts/bundle-exam.mjs",
     "build:web-only": "next build",
     "start": "next start -p 3001",
     "typecheck": "tsc -p tsconfig.json --noEmit",
