@@ -49,7 +49,14 @@ export type Phase =
   | { name: 'closed'; status: TestStatusResponse }
   | { name: 'lobby'; status: TestStatusResponse }
   | { name: 'starting'; status: TestStatusResponse }
-  | { name: 'exam'; status: TestStatusResponse; paper: Paper }
+  /*
+   * `deadlineAt` is THIS student's own, from the key response -- not
+   * `status.endsAt`, which is when the whole window shuts and is days away in
+   * a rolling test. Carried on the phase because it is the one number the
+   * timer counts down to, and reading the wrong one showed a student 54 hours
+   * remaining on a three-hour paper.
+   */
+  | { name: 'exam'; status: TestStatusResponse; paper: Paper; deadlineAt: number }
   | { name: 'submitting'; attempt: number; jitterSeconds: number }
   | { name: 'submitted'; receipt: string }
   | { name: 'pending' };
@@ -238,7 +245,10 @@ export function App() {
           storeRef.current = store;
         }
 
-        setPhase({ name: 'exam', status: phase.status, paper });
+        // key.endsAt is the deadline the server stamped when it issued the
+        // key, and it is stable across retries -- a resumed attempt gets the
+        // original clock back, never a fresh one.
+        setPhase({ name: 'exam', status: phase.status, paper, deadlineAt: key.endsAt });
       } catch (error) {
         if (cancelled) return;
         if (error instanceof ApiError && error.code === 'not_started') {
@@ -429,7 +439,7 @@ export function App() {
           paper={phase.paper}
           store={storeRef.current!}
           clock={clock!}
-          endsAt={phase.status.endsAt}
+          endsAt={phase.deadlineAt}
           candidateName={candidateName}
           onTimeUp={() => void runSubmit()}
           onSubmit={() => void runSubmit()}
