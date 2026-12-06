@@ -109,8 +109,16 @@ substitutes its own guess at the output directory.
 | Variable | Value |
 | --- | --- |
 | `NODE_VERSION` | `20` |
-| `VITE_API_URL` | `https://api.jeesociety.in` |
 | `VITE_WEB_URL` | `https://test.jeesociety.in` |
+
+**Leave `VITE_API_URL` unset.** This table used to carry
+`VITE_API_URL = https://api.jeesociety.in`, which is the two-domain setup and
+the cookie bug: the session cookie is host-only and `SameSite=Lax`, so a call
+to another host arrives without it and every student is told to sign in while
+already signed in. A production build now defaults the base to `/api` and
+refuses a cross-origin value outright (`apps/exam/src/lib/api.ts`), so the
+variable can only do harm — and a stale one in the dashboard survives the
+repository being right.
 
 **Leave `NEXT_PUBLIC_API_URL` and `NEXT_PUBLIC_EXAM_URL` unset.** A production
 build defaults them to `/api` and `/exam`, and refuses a cross-origin value

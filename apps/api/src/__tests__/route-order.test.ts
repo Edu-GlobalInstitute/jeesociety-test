@@ -3,7 +3,7 @@ import type { Pool } from '@jee/db';
 import { pino } from 'pino';
 import type { Router } from 'express';
 import { adminCrmRoutes } from '../routes/admin-crm.js';
-import { adminTestRoutes, paperUrlFor } from '../routes/admin-tests.js';
+import { adminTestRoutes, paperBaseUnusable, paperUrlFor } from '../routes/admin-tests.js';
 import { adminSecurityRoutes } from '../routes/admin-security.js';
 import { adminCouponRoutes } from '../routes/admin-coupons.js';
 import { adminRoutes } from '../routes/admin.js';
@@ -161,5 +161,35 @@ describe('the published paper URL', () => {
 
   it('keeps the test id, so two tests never share a URL', () => {
     expect(paperUrlFor('', 2, DIGEST)).toBe('/papers/test-2-4cbec63ffd2c.json');
+  });
+});
+
+/*
+ * The launch refuses rather than publishing a URL students cannot fetch.
+ *
+ * PUBLIC_PAPER_BASE is sync: false in render.yaml -- set by hand, per service,
+ * and therefore able to go missing. On 6 Dec 2026 it did, on a live paper, and
+ * nothing anywhere said so: the launch returned success, the admin screen read
+ * live, and the paper sat at a path that answered 404 to every student. The
+ * clock makes it worse than a broken download, because the client takes the
+ * key (which stamps the deadline) before it fetches the paper, so a student
+ * loses their one attempt and three hours to a page that never loads.
+ *
+ * An admin who meets this as an error at launch can fix it in a minute.
+ */
+describe('launching without a paper base', () => {
+  it('is refused in production, where a bare path 404s for students', () => {
+    expect(paperBaseUnusable('', true)).toBe(true);
+    // Whitespace is not a base either -- env vars acquire it.
+    expect(paperBaseUnusable('   ', true)).toBe(true);
+  });
+
+  it('is allowed in development, where client and API share an origin', () => {
+    expect(paperBaseUnusable('', false)).toBe(false);
+  });
+
+  it('never fires once a base is configured', () => {
+    expect(paperBaseUnusable('https://test.jeesociety.in/api', true)).toBe(false);
+    expect(paperBaseUnusable('https://test.jeesociety.in/api', false)).toBe(false);
   });
 });

@@ -242,7 +242,7 @@ export function createApp({ env, pool, log, auth }: AppDeps): BuiltApp {
   app.use('/admin', adminRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }));
   app.use('/admin', adminResultRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL }));
   app.use('/admin', adminTestRoutes({ pool, auth: authInstance, log: logger, adminEmail: env.ADMIN_EMAIL,
-    paperBase: env.PUBLIC_PAPER_BASE }));
+    paperBase: env.PUBLIC_PAPER_BASE, isProduction: env.NODE_ENV === 'production' }));
   app.use('/admin', adminCrmRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));
   app.use('/admin/coupons', adminCouponRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));
   app.use('/admin/uploads', adminUploadRoutes({ pool, auth: authInstance, adminEmail: env.ADMIN_EMAIL }));

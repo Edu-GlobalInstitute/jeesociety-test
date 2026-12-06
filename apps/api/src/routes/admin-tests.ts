@@ -28,6 +28,7 @@ export function adminTestRoutes({
   log,
   adminEmail,
   paperBase,
+  isProduction = process.env.NODE_ENV === 'production',
 }: {
   pool: Pool;
   auth: Auth;
@@ -35,6 +36,11 @@ export function adminTestRoutes({
   adminEmail: string;
   /** Env.PUBLIC_PAPER_BASE: absolute origin for the paper, or '' for a bare path. */
   paperBase: string;
+  /**
+   * NODE_ENV === 'production'. Only used to decide whether an empty paperBase
+   * is development (fine) or a misconfigured deployment (refuse to launch).
+   */
+  isProduction?: boolean;
 }): Router {
   const router = Router();
   // Bigger than the 64kb the other admin routes take: a bulk upload is 75
@@ -420,6 +426,24 @@ export function adminTestRoutes({
       throw badRequest('test_finished', `This test is ${test.status}.`);
     }
 
+    /*
+     * A deployment with no PUBLIC_PAPER_BASE publishes a bare path, and the
+     * exam client fetches tests.paper_url verbatim -- so the paper resolves
+     * against the student's own origin and 404s. That is not a visible
+     * failure: the launch succeeds, the admin screen says live, and the first
+     * sign of trouble is a student whose clock has already started (the client
+     * takes the key, which stamps the deadline, before it downloads the paper)
+     * sitting in front of a page that will not load.
+     *
+     * It happened on 6 Dec 2026, to a live paper, with students writing. The
+     * variable is sync: false in render.yaml, so it is set by hand and can go
+     * missing again on any new service. Refuse here instead: an admin reading
+     * an error at launch can fix it, a student at 09:00 cannot.
+     */
+    if (paperBaseUnusable(paperBase, isProduction)) {
+      throw badRequest('paper_base_unset', PAPER_BASE_UNSET_MESSAGE);
+    }
+
     const list = await questions.listQuestions(testId, pool);
     const problems = questions.validateQuestionSet(list, {
       strictShape: test.kind === 'scholarship',
@@ -447,8 +471,10 @@ export function adminTestRoutes({
      * client fetches this value verbatim (lib/api.ts downloadPaper), so a bare
      * path resolves against the *client's* origin rather than the API's — which
      * on this deployment is a 404 in the lobby for every student, discovered at
-     * the one moment it cannot be fixed. Left relative when the base is empty,
-     * which is local development, where the two share an origin.
+     * the one moment it cannot be fixed. An empty base is left relative only in
+     * development, where the two share an origin; in production the guard above
+     * has already refused, because "the base is empty" and "this is local" are
+     * not the same thing, and assuming they were is what shipped the 404.
      */
     const paperUrl = paperUrlFor(paperBase, testId, digest);
 
@@ -706,6 +732,21 @@ function asContentError(error: unknown): unknown {
  * Falls back to the bare path when the base is empty, which is local
  * development, where the client and the API do share an origin.
  */
+export const PAPER_BASE_UNSET_MESSAGE =
+  'PUBLIC_PAPER_BASE is not set on this server, so the paper would be published at a path students cannot fetch. ' +
+  'Set it to the site origin plus /api (for example https://test.jeesociety.in/api) and launch again.';
+
+/**
+ * Whether publishing now would produce a paper URL students cannot fetch.
+ *
+ * Only in production. Locally the API and the exam client share an origin, so
+ * a bare path is correct there and requiring the variable would mean every
+ * developer sets one to do anything.
+ */
+export function paperBaseUnusable(base: string, isProduction: boolean): boolean {
+  return isProduction && base.trim() === '';
+}
+
 export function paperUrlFor(base: string, testId: number, digest: string): string {
   // The digest is in the path so a re-launch produces a different URL: the blob
   // is immutable and served with a long max-age, so reusing the URL would let a
