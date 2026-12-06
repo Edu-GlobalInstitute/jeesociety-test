@@ -192,21 +192,21 @@ export default function AdminDashboard() {
             Go live
           </button>
         ) : data.test?.status === 'live' ? (
-          {/*
-            * Named for its full effect, not its mildest one.
-            *
-            * This read "Stop new students starting", which describes only half
-            * of what happens and the harmless half. Locking shuts the paper for
-            * EVERYONE, students mid-answer included -- they keep what they have
-            * written and lose the ability to sync or submit until it is
-            * unlocked. An admin scanning for a way to close registration would
-            * reasonably have pressed the old label and cut off the entire
-            * cohort, and the confirmation is the only thing that would have
-            * told them, after the fact.
-            *
-            * The way to stop late entries without cutting anyone off is to move
-            * the closing time, which the paragraph above says.
-            */}
+          /*
+           * Named for its full effect, not its mildest one.
+           *
+           * This read "Stop new students starting", which describes only half
+           * of what happens and the harmless half. Locking shuts the paper for
+           * EVERYONE, students mid-answer included -- they keep what they have
+           * written and lose the ability to sync or submit until it is
+           * unlocked. An admin scanning for a way to close registration would
+           * reasonably have pressed the old label and cut off the entire
+           * cohort, and the confirmation is the only thing that would have
+           * told them, after the fact.
+           *
+           * The way to stop late entries without cutting anyone off is to move
+           * the closing time, which the paragraph above says.
+           */
           <button className="btn btn--ghost" onClick={() => void setTestStatus('scheduled')}>
             Lock the paper for everyone, including students writing now
           </button>
